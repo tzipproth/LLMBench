@@ -4,21 +4,31 @@ using System.Text.Json.Nodes;
 
 namespace LLMBench.Core.Runs;
 
-/// <summary>Appends JSONL lines and flushes after every line, so an aborted run stays readable.</summary>
+/// <summary>Writes JSONL records and flushes each one to disk.</summary>
 public sealed class ResultWriter : IDisposable
 {
+    private readonly FileStream _stream;
     private readonly StreamWriter _w;
 
-    public ResultWriter(string path)
+    public ResultWriter(string path) : this(Create(path), leaveOpen: false) { }
+
+    internal ResultWriter(FileStream stream, bool leaveOpen)
+    {
+        _stream = stream;
+        _w = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: leaveOpen);
+    }
+
+    private static FileStream Create(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        _w = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false));
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
     }
 
     public void Write<T>(T record)
     {
         _w.WriteLine(JsonSerializer.Serialize(record, Json.Compact));
         _w.Flush();
+        _stream.Flush(flushToDisk: true);
     }
 
     public void Dispose() => _w.Dispose();

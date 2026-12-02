@@ -34,15 +34,48 @@ public sealed class BenchRunner(Workspace ws)
     /// (the run stays a draft). Cancelling via <paramref name="ct"/> stops after the current request is aborted;
     /// the summary is then written with aborted = true.
     /// </summary>
-    public async Task<RunSummary> RunAsync(RunDefinition def, RunPlan plan, IProgress<RunEvent>? progress, CancellationToken ct)
+    public Task<RunSummary> RunAsync(RunDefinition def, RunPlan plan, IProgress<RunEvent>? progress, CancellationToken ct) =>
+        RunCoreAsync(def, plan, progress, ct);
+
+    public (int RetainedItems, int TrailingErrors, bool PartialTail) PreviewResume(RunDefinition def, RunPlan plan)
+    {
+        using var stream = OpenResults(def, FileAccess.Read, FileShare.ReadWrite);
+        var checkpoint = RunCheckpoint.Load(ws, stream, def, plan);
+        return (checkpoint.Items.Count, checkpoint.TrailingErrors, checkpoint.PartialTail);
+    }
+
+    public async Task<RunSummary> ResumeAsync(RunDefinition def, RunPlan plan, IProgress<RunEvent>? progress, CancellationToken ct)
+    {
+        using var stream = OpenResults(def, FileAccess.ReadWrite, FileShare.None);
+        var checkpoint = RunCheckpoint.Load(ws, stream, def, plan);
+        return await RunCoreAsync(def, plan, progress, ct, checkpoint, stream).ConfigureAwait(false);
+    }
+
+    private FileStream OpenResults(RunDefinition def, FileAccess access, FileShare share)
+    {
+        if (!RunStore.IsValidName(def.Name)) throw new BenchException($"Invalid run name '{def.Name}'.");
+        try { return new FileStream(ws.Runs.ResultsPath(def.Name), FileMode.Open, access, share); }
+        catch (IOException ex) { throw new BenchException($"Cannot open results for '{def.Name}': {ex.Message}"); }
+    }
+
+    private async Task<RunSummary> RunCoreAsync(RunDefinition def, RunPlan plan, IProgress<RunEvent>? progress, CancellationToken ct,
+                                               RunCheckpoint? checkpoint = null, FileStream? existingResults = null)
     {
         void Log(string msg) => progress?.Report(new RunEvent { Kind = RunEventKind.Log, Message = msg, Total = plan.Items.Count });
         void Warn(string msg) => progress?.Report(new RunEvent { Kind = RunEventKind.Warning, Message = msg, Total = plan.Items.Count });
 
         var store = ws.Runs;
-        if (store.HasResults(def.Name))
-            throw new BenchException($"Run '{def.Name}' already has results. Use restart to run the same parameters again.");
-        store.Save(def);
+        if (checkpoint == null)
+        {
+            if (store.HasResults(def.Name))
+                throw new BenchException($"Run '{def.Name}' already has results. Use resume to continue or restart to rerun it.");
+            store.Save(def);
+        }
+        else
+        {
+            Log($"Resume: keeping {checkpoint.Items.Count} of {plan.Items.Count} items; retrying {checkpoint.TrailingErrors} trailing request errors.");
+            if (checkpoint.PartialTail) Log("Resume: removing the unreadable final JSONL line.");
+        }
 
         using var client = new LlamaClient(def.ServerUrl);
         var qs = QuestionSet.FromPlan(plan);
@@ -84,11 +117,12 @@ public sealed class BenchRunner(Workspace ws)
             header.VisionAvailable = props["modalities"]?["vision"]?.GetValue<bool>();
         }
         else header.Warnings.Add("Server properties (/props) not available; server sampler defaults are unknown.");
+        checkpoint?.CheckServer(header);
 
         Log($"Server: model {header.ModelAlias ?? "?"} ({header.ModelPath ?? "?"}), context {header.ContextSize?.ToString() ?? "?"}, vision {header.VisionAvailable?.ToString() ?? "?"}");
 
         // empty model name: take the alias of the model the server actually runs (no mislabeled runs)
-        if (string.IsNullOrWhiteSpace(def.Model) && !string.IsNullOrWhiteSpace(header.ModelAlias))
+        if (checkpoint == null && string.IsNullOrWhiteSpace(def.Model) && !string.IsNullOrWhiteSpace(header.ModelAlias))
         {
             def.Model = header.ModelAlias;
             header.Definition = def.Clone();
@@ -135,21 +169,30 @@ public sealed class BenchRunner(Workspace ws)
         if (plan.Items.Any(i => i.Variant.Image != null) && header.VisionAvailable != true)
             header.Warnings.Add("Image questions will be skipped: server reports no vision support.");
 
+        if (checkpoint?.Header.ThinkingVerified is { } verified && header.ThinkingVerified != verified)
+            throw new BenchException("Cannot resume: the thinking probe differs from the original run.");
+
         foreach (var w in header.Warnings) Warn(w);
 
         // ---- Items ---------------------------------------------------------------------
-        var records = new List<ItemRecord>();
+        var records = checkpoint?.Items ?? [];
+        int nextIndex = records.Count;
+        double retainedSeconds = records.Sum(i => i.ElapsedSeconds);
         var started = DateTime.Now;
         string? abortReason = null;
         bool aborted = false;
         int consecutiveErrors = 0;
 
-        using (var writer = new ResultWriter(store.ResultsPath(def.Name)))
+        ct.ThrowIfCancellationRequested();
+        var path = store.ResultsPath(def.Name);
+        using (var writer = checkpoint == null ? new ResultWriter(path) : OpenContinuation(path, existingResults!, checkpoint, Log))
         {
-            writer.Write(header);
-            progress?.Report(new RunEvent { Kind = RunEventKind.Log, Header = header, Message = $"Run started: {plan.Items.Count} items.", Total = plan.Items.Count });
+            if (checkpoint == null) writer.Write(header);
+            else header = checkpoint.Header;
+            var message = checkpoint == null ? $"Run started: {plan.Items.Count} items." : $"Run resumed: {plan.Items.Count - nextIndex} items remaining.";
+            progress?.Report(new RunEvent { Kind = RunEventKind.Log, Header = header, Message = message, Total = plan.Items.Count });
 
-            foreach (var item in plan.Items)
+            foreach (var item in plan.Items.Skip(nextIndex))
             {
                 if (ct.IsCancellationRequested) { aborted = true; abortReason = "stopped by user"; break; }
                 progress?.Report(new RunEvent { Kind = RunEventKind.ItemStarted, Item = item, Total = plan.Items.Count });
@@ -185,11 +228,31 @@ public sealed class BenchRunner(Workspace ws)
             summary.AbortReason = abortReason;
             summary.Completed = !aborted && records.Count == plan.Items.Count;
             summary.FinishedAt = DateTime.Now;
-            summary.DurationSeconds = (summary.FinishedAt - started).TotalSeconds;
+            summary.DurationSeconds = retainedSeconds + (summary.FinishedAt - started).TotalSeconds;
             writer.Write(summary);
             progress?.Report(new RunEvent { Kind = RunEventKind.Finished, Summary = summary, Header = header, Total = plan.Items.Count });
             return summary;
         }
+    }
+
+    private static ResultWriter OpenContinuation(string path, FileStream stream, RunCheckpoint checkpoint, Action<string> log)
+    {
+        if (checkpoint.End < stream.Length)
+        {
+            var backup = Path.Combine(Path.GetDirectoryName(path)!, $"results.before-resume-{Guid.NewGuid():N}.jsonl");
+            using (var copy = new FileStream(backup, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                stream.Position = 0;
+                stream.CopyTo(copy);
+                copy.Flush(flushToDisk: true);
+            }
+            log($"Resume backup: {backup}");
+            stream.SetLength(checkpoint.End);
+            stream.Flush(flushToDisk: true);
+        }
+        stream.Position = checkpoint.End;
+        if (!checkpoint.EndsWithNewline) stream.WriteByte((byte)'\n');
+        return new ResultWriter(stream, leaveOpen: true);
     }
 
     private async Task<ItemRecord> ExecuteItemAsync(LlamaClient client, RunDefinition def, PlannedItem item, bool vision, CancellationToken ct)

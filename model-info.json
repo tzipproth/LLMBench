@@ -1,5 +1,5 @@
 {
-  "_comment": "Maker, country and quantization source (Hugging Face account) per model alias; used by llmbench-heatmap for the 'Who made the models' section of the leaderboard.",
+  "_comment": "Leaderboard metadata per model alias. expertCacheMiBByRun records the configured GPU expert cache for individual runs.",
   "qwen3.8-27b":      { "maker": "Alibaba Cloud (Qwen team)", "country": "China",  "gguf": "unsloth" },
   "qwen3.8-27b-exl3": { "maker": "Alibaba Cloud (Qwen team)", "country": "China",  "gguf": "yeasah" },
   "daisyrose-27b":    { "maker": "RadixArk",                   "country": "USA",    "gguf": "bartowski" },
@@ -10,6 +10,12 @@
   "gemma4-e4b":       { "maker": "Google DeepMind",           "country": "USA",    "gguf": "unsloth" },
   "gpt-oss-20b":      { "maker": "OpenAI",                    "country": "USA",    "gguf": "unsloth" },
   "inkling2-mini":     { "maker": "Thinking Machines Lab",     "country": "USA",    "gguf": "unsloth" },
+  "nemotron35-bolt-74b": {
+    "maker": "NVIDIA",
+    "country": "USA",
+    "gguf": "nvidia",
+    "expertCacheMiBByRun": { "v5-nemotron35-bolt-74b": 10000 }
+  },
   "phi-4-14b":        { "maker": "Microsoft",                 "country": "USA",    "gguf": "bartowski" },
   "lfm2.5-24b-a2b":   { "maker": "Liquid AI",                 "country": "USA",    "gguf": "unsloth" },
   "lfm3-1.7b":        { "maker": "Liquid AI",                 "country": "USA",    "gguf": "Liquid AI" },

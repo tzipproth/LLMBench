@@ -17,7 +17,7 @@ public sealed class RunInfo
 
 /// <summary>
 /// Run folders: runs/&lt;name&gt;/run.json (parameters) and runs/&lt;name&gt;/results.jsonl (results).
-/// A run with results is never started again; "restart" copies its parameters to &lt;name&gt;_01, _02, ...
+/// A run with results keeps its parameters; "resume" continues its log, and "restart" creates a fresh run.
 /// </summary>
 public sealed partial class RunStore(Workspace ws)
 {

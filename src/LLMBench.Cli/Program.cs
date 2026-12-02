@@ -31,6 +31,7 @@ try
         "params" => Commands.Params(ws, a),
         "preview" => Commands.Preview(ws, a),
         "run" => await Commands.Run(ws, a),
+        "resume" => await Commands.Resume(ws, a),
         "restart" => await Commands.Restart(ws, a),
         "report" => Commands.Report(ws, a),
         "items" => Commands.Items(ws, a),
@@ -82,6 +83,7 @@ internal static partial class Commands
               preview <name> [--index N]   show the planned requests (composed prompts) without sending
               run <name> [options]         start a draft run; creates it if it does not exist.
                                            Options are applied to the definition and saved.
+              resume <name> [--dry-run]    continue the saved run, retrying request errors at the end
               restart <name>               copy parameters to <name>_01, _02, ... and start that run
               report <name>                print the summary of a run
               items <name> [--status S]    list item results (S = correct|incorrect|invalid|truncated|error|skipped)
@@ -296,11 +298,31 @@ internal static partial class Commands
         if (ws.Runs.Exists(name))
         {
             if (ws.Runs.HasResults(name))
-                throw new BenchException($"Run '{name}' already has results. Use 'llmbench restart {name}' to run the same parameters again.");
+                throw new BenchException($"Run '{name}' already has results. Use 'llmbench resume {name}' to continue or 'llmbench restart {name}' to rerun it.");
             def = BuildDefinition(ws, name, a, ws.Runs.Load(name));
         }
         else def = BuildDefinition(ws, name, a, null);
         return await Execute(ws, def);
+    }
+
+    public static async Task<int> Resume(Workspace ws, Args a)
+    {
+        var name = a.Pos(0, "run name");
+        if (!RunStore.IsValidName(name)) throw new BenchException($"Invalid run name '{name}'.");
+        if (a.Positional.Count != 1 || a.Options.Keys.Any(key => key is not ("dry-run" or "workspace")))
+            throw new UsageException("Usage: llmbench [--workspace DIR] resume <name> [--dry-run]. Resume uses the saved settings.");
+        var def = ws.Runs.Load(name);
+        if (!a.Has("dry-run")) return await Execute(ws, def, resume: true);
+
+        var runner = new BenchRunner(ws);
+        var plan = runner.Prepare(def);
+        var (retained, errors, partialTail) = runner.PreviewResume(def, plan);
+        Console.WriteLine($"Dry run: keeping {retained}/{plan.Items.Count} items; retrying {errors} trailing request errors.");
+        if (partialTail) Console.WriteLine("Dry run: the unreadable final JSONL line will be removed.");
+        Console.WriteLine(retained < plan.Items.Count
+            ? $"Next: [{retained + 1}/{plan.Items.Count}] {plan.Items[retained].Key}"
+            : "All items are present. Resume will finish the run summary.");
+        return 0;
     }
 
     public static async Task<int> Restart(Workspace ws, Args a)
@@ -311,7 +333,7 @@ internal static partial class Commands
         return await Execute(ws, def);
     }
 
-    private static async Task<int> Execute(Workspace ws, RunDefinition def)
+    private static async Task<int> Execute(Workspace ws, RunDefinition def, bool resume = false)
     {
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
@@ -321,11 +343,11 @@ internal static partial class Commands
             Console.WriteLine("\nStopping (Ctrl+C again to kill) ...");
             cts.Cancel();
         };
-        return (await ExecuteCore(ws, def, cts.Token)).Code;
+        return (await ExecuteCore(ws, def, cts.Token, resume)).Code;
     }
 
     /// <summary>Runs a prepared definition and prints progress and the report. Code 0 = completed, 3 = stopped.</summary>
-    private static async Task<(int Code, RunSummary? Summary)> ExecuteCore(Workspace ws, RunDefinition def, CancellationToken ct)
+    private static async Task<(int Code, RunSummary? Summary)> ExecuteCore(Workspace ws, RunDefinition def, CancellationToken ct, bool resume = false)
     {
         var runner = new BenchRunner(ws);
         var plan = runner.Prepare(def);
@@ -338,11 +360,11 @@ internal static partial class Commands
         RunSummary summary;
         try
         {
-            summary = await runner.RunAsync(def, plan, progress, ct);
+            summary = resume ? await runner.ResumeAsync(def, plan, progress, ct) : await runner.RunAsync(def, plan, progress, ct);
         }
         catch (OperationCanceledException)
         {
-            Console.WriteLine("Stopped during preflight; no results written.");
+            Console.WriteLine("Stopped during preflight; no new results written.");
             return (3, null);
         }
 

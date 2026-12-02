@@ -3,9 +3,10 @@ obj/
 .vs/
 *.user
 TestResults/
-# runs are published; not the server logs of "auto" and the backups written by "rescore"
+# Publish runs without unattended server logs or result backups.
 /runs/_auto/
 results.before-rescore-*.jsonl
+results.before-resume-*.jsonl
 /exports/
 /dist/
 # the heatmap PNG is written next to the HTML pages but not published

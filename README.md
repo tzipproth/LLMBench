@@ -1,6 +1,6 @@
 # LLMBench
 
-**A general intelligence benchmark for LLMs that run completely in the VRAM of a 16 GB graphics card.**
+**A general intelligence benchmark for local LLMs running on a 16 GB graphics card.**
 
 **→ [Leaderboard](https://tzipproth.github.io/LLMBench/leaderboard.html)** · [Heatmap of every answer](https://tzipproth.github.io/LLMBench/heatmap.html) · [All questions](docs/core-v5-overview.md)
 
@@ -9,17 +9,16 @@
 Most leaderboards rank models through cloud APIs or on hardware nobody has at home. If you own one consumer
 graphics card with 16 GB, the questions are different:
 
-- **Which model that fits completely into 16 GB of VRAM thinks best?** Not recalls best, not writes the nicest
-  text, but actually reasons.
+- **Which local model solves the most reasoning problems on a 16 GB graphics card?**
 - **How much good answering do I get per minute?** A model that is slightly better but needs ten times as long is
   often the worse choice in daily use.
 
 LLMBench answers both on real hardware. Every model runs locally in `llama-server` (llama.cpp; EXL3 quantizations in TabbyAPI / ExLlamaV3) on the same
 **RTX 5070 Ti (16 GB)** and answers the same 662 question variants. The leaderboard marks runs that use the
-native thinking setup described below. Dense models have to fit
-completely into VRAM. MoE models that are too large may keep part of their experts in system RAM (64 GB DDR5,
-Ryzen 9); only a few experts are used per token, so they stay fast. The leaderboard marks them with **MoE · xx % RAM** (share of the weights in RAM). Every
-single answer is stored and published in this repository, so every number on the leaderboard can be checked.
+native thinking setup described below. Dense models have to fit entirely in VRAM. MoE models can keep expert
+weights in system RAM (64 GB DDR5, Ryzen 9). The leaderboard uses **MoE · RAM** for offloaded experts and shows
+the share of weights in RAM where available. **MoE · RAM + GPU cache** denotes a run that caches experts on the
+GPU as needed. Every answer is stored in this repository, so every number on the leaderboard can be checked.
 
 ## Current results
 
@@ -29,23 +28,24 @@ single answer is stored and published in this repository, so every number on the
 | 2 | qwen3.8-27b-exl3 (EXL3 4.00 bpw, TabbyAPI) | **72×** | 2.6 / min | 93.1 % | 20.3 |
 | 3 | inkling2-mini (MoE, six expert layers in RAM) | **64×** | 1.6 / min | 92.6 % | 34.1 |
 | 4 | qwen3.8-27b | **64×** | 2.6 / min | 92.4 % | 19.8 |
-| 5 | gemma4-26b-a4b (MoE, 17 % RAM) | **48×** | 9.1 / min | 90.6 % | 5.5 |
-| 6 | qwen3.6-35b-a3b (MoE, 32 % RAM) | **35×** | 3.8 / min | 88.5 % | 12.9 |
-| 7 | gemma4-12b | **33×** | 12.3 / min | 88.1 % | 3.8 |
-| 8 | qwen3.5-9b | **20×** | 3.3 / min | 83.7 % | 13.5 |
-| 9 | muse-glimmer-30b | **15×** | 1.2 / min | 81.3 % | 39.8 |
-| 10 | gpt-oss-20b | **14×** | 4.2 / min | 79.8 % | 9.9 |
-| 11 | gemma4-e4b | **10×** | 5.5 / min | 76.1 % | 6.2 |
-| 12 | ministral3-14b | **7.5×** | 1.9 / min | 72.7 % | 17.4 |
-| 13 | phi-4-14b | **7.4×** | 6.0 / min | 71.8 % | 5.0 |
-| 14 | lfm2.5-24b-a2b | **6.5×** | 2.8 / min | 70.7 % | 13.9 |
-| 15 | granite-4.2-8b | **5.0×** | 1.0 / min | 67.1 % | 32.1 |
-| 16 | lfm3-1.7b | **3.6×** | 2.6 / min | 62.5 % | 12.3 |
-| 17 | ernie4.5-21b-a3b | **3.0×** | 1.5 / min | 59.2 % | 19.6 |
-| 18 | lfm2-24b-a2b | **2.1×** | 7.5 / min | 53.5 % | 1.3 |
-| 19 | lfm2-8b-a1b | **1.3×** | 1.5 / min | 45.2 % | 3.1 |
-| 20 | llama3.1-8b | **1.0×** | 0.2 / min | 41.1 % | 10.7 |
-| 21 | mistral-7b-v0.3 | **0.38×** | −8.4 / min | 27.5 % | 1.7 |
+| 5 | nemotron35-bolt-74b (Native thinking, MoE · RAM + GPU cache) | **56×** | 4.4 / min | 91.7 % | 11.8 |
+| 6 | gemma4-26b-a4b (MoE, 17 % RAM) | **48×** | 9.1 / min | 90.6 % | 5.5 |
+| 7 | qwen3.6-35b-a3b (MoE, 32 % RAM) | **35×** | 3.8 / min | 88.5 % | 12.9 |
+| 8 | gemma4-12b | **33×** | 12.3 / min | 88.1 % | 3.8 |
+| 9 | qwen3.5-9b | **20×** | 3.3 / min | 83.7 % | 13.5 |
+| 10 | muse-glimmer-30b | **15×** | 1.2 / min | 81.3 % | 39.8 |
+| 11 | gpt-oss-20b | **14×** | 4.2 / min | 79.8 % | 9.9 |
+| 12 | gemma4-e4b | **10×** | 5.5 / min | 76.1 % | 6.2 |
+| 13 | ministral3-14b | **7.5×** | 1.9 / min | 72.7 % | 17.4 |
+| 14 | phi-4-14b | **7.4×** | 6.0 / min | 71.8 % | 5.0 |
+| 15 | lfm2.5-24b-a2b | **6.5×** | 2.8 / min | 70.7 % | 13.9 |
+| 16 | granite-4.2-8b | **5.0×** | 1.0 / min | 67.1 % | 32.1 |
+| 17 | lfm3-1.7b | **3.6×** | 2.6 / min | 62.5 % | 12.3 |
+| 18 | ernie4.5-21b-a3b | **3.0×** | 1.5 / min | 59.2 % | 19.6 |
+| 19 | lfm2-24b-a2b | **2.1×** | 7.5 / min | 53.5 % | 1.3 |
+| 20 | lfm2-8b-a1b | **1.3×** | 1.5 / min | 45.2 % | 3.1 |
+| 21 | llama3.1-8b | **1.0×** | 0.2 / min | 41.1 % | 10.7 |
+| 22 | mistral-7b-v0.3 | **0.38×** | −8.4 / min | 27.5 % | 1.7 |
 
 The [leaderboard](https://tzipproth.github.io/LLMBench/leaderboard.html) has the 95 % ranges, model files and an explanation of
 every column. Position follows the measured accuracy. Use `llmbench compare <runA> <runB>` for a paired statistical comparison.
@@ -74,6 +74,14 @@ Within 60 seconds, Inkling delivered 541 correct answers, compared
 with 584 and 585 for the two Qwen runs. [Model card](https://huggingface.co/thinkingmachines/Inkling-2-Mini) ·
 [Reasoning effort settings](https://huggingface.co/blog/inkling2mini#reasoning-effort) ·
 [Tested GGUF quantization](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF)
+
+Nemotron 3.5 Bolt 74B-A9B delivered 607 correct answers with NVIDIA's 24 GB GGUF. Ten replies reached the
+7,000-token output limit (1.5 %). It had the highest quality per minute among the five most accurate runs.
+It used llama.cpp `b12774`, a 16,384-token context and Native thinking with `medium_effort=true`. The server
+kept expert weights in system RAM with `-cmoe` and used a 10,000 MiB GPU cache (`--moe-cache-mib 10000`,
+`--moe-cache-cpu-share 0`). The run resumed after a server interruption and retained the first 158 answers.
+[NVIDIA GGUF](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF) ·
+[Run files](runs/v5-nemotron35-bolt-74b/)
 
 ## The questions
 
@@ -199,6 +207,7 @@ next one; completed runs are skipped.
 ```text
 llmbench server [--server URL]                          check server, show /props
 llmbench new|run <name> [options]                       create / start a run (options: llmbench --help)
+llmbench resume <name> [--dry-run]                       continue an interrupted run with its saved settings
 llmbench preview <name> [--index N]                     composed prompt and request, nothing sent
 llmbench list | report <name> | items <name> --status incorrect | item <name> 5
 llmbench compare <runA> <runB>                          question by question, McNemar test, parameter differences
@@ -211,7 +220,12 @@ llmbench export-csv | export-for-llm | question-stats   exports and per-question
 llmbench auto auto/models.json [--only a,b]             all models unattended
 ```
 
-Ctrl+C stops a run cleanly; the answers so far are kept.
+Ctrl+C stops a run cleanly and keeps the answers so far. After an interruption, `llmbench resume <name> --dry-run`
+shows the next request without contacting the server. Start the server with the original model and launch arguments,
+then run `llmbench resume <name>`. Resume checks the saved definition, prompts, questions and the server settings it can
+verify via `/props` before writing. It removes trailing request errors and an unreadable final JSONL line. Completed
+responses keep their scores, including wrong, invalid and token-limited answers. Before removing any data, resume
+saves the old log as `results.before-resume-*.jsonl` in the run folder.
 
 ## Repository layout
 
@@ -227,8 +241,8 @@ src/, tests/, tools/         source code, unit tests, Linux package script
 ```
 
 Runs are grouped by their *question set* (a hash over every asked question, its options and solution), so only runs
-that answered exactly the same questions are ranked together. A run with results is never changed again, except by
-`rescore` (which keeps a backup).
+that answered exactly the same questions are ranked together. `resume` continues interrupted runs. `rescore` updates
+scores from stored replies and keeps a backup.
 
 ### Catalog format
 

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LLMBench.Core.Runs;
 using LLMBench.Core.Stats;
 
@@ -40,11 +42,15 @@ public static class LeaderboardHtml
         var sb = new StringBuilder();
         sb.Append(Head);
         sb.Append($"<main>\n<header class=\"top\">\n<p class=\"eyebrow\">LLMBench</p>\n<h1>LLM general intelligence leaderboard for {vramGb} GB graphics cards</h1>\n");
-        bool anyRam = rows.Any(e => e.ExpertsInRam);
+        int ExpertCacheMiB(LeaderboardEntry entry) =>
+            info.GetValueOrDefault(entry.Model)?.ExpertCacheMiBByRun?.GetValueOrDefault(entry.RunName) ?? 0;
+        bool anyRamOffload = rows.Any(e => e.ExpertsInRam);
+        bool anyExpertCache = rows.Any(e => ExpertCacheMiB(e) > 0);
+        bool anyRam = anyRamOffload || anyExpertCache;
         bool anyNativeThinking = rows.Any(e => e.UsesNativeThinking);
         sb.Append($"<p class=\"lede\">Which local LLM thinks best on a graphics card with {vramGb} GB? " +
                   (anyRam
-                      ? $"Every dense model here fits completely into {vramGb} GB of VRAM; MoE models that are too large can keep part of their experts in system RAM without losing too much speed (marked <span class=\"badge\">MoE · RAM</span>). "
+                      ? $"Dense models fit entirely into {vramGb} GB of VRAM. Some MoE runs keep expert weights in system RAM. "
                       : $"Every model here fits completely into {vramGb} GB of VRAM. ") +
                   $"All {rows.Count} answer the same {group.QuestionCount} reasoning questions on the same {H(gpu)}. " +
                   "Spatial and physical reasoning, keeping track of objects, altered classic puzzles, logic, math, time and social reasoning: " +
@@ -92,8 +98,14 @@ public static class LeaderboardHtml
             var thinkingBadge = e.UsesNativeThinking
                 ? " <span class=\"badge\" title=\"Uses native-thinking.txt with thinking enabled or left to the server\">Native thinking</span>"
                 : "";
+            var ramBadge = "";
+            int cacheMiB = ExpertCacheMiB(e);
+            if (cacheMiB > 0)
+                ramBadge = $" <span class=\"badge\" title=\"Expert weights in system RAM with a {cacheMiB.ToString("N0", Inv)} MiB GPU cache\">MoE · RAM + GPU cache</span>";
+            else if (e.ExpertsInRam)
+                ramBadge = $" <span class=\"badge\" title=\"MoE model: {(e.RamSharePercent is { } rp ? rp + " % of the weights" : "part of the experts")} in system RAM ({H(system)}), the rest in VRAM\">MoE · {(e.RamSharePercent is { } rs ? rs + " % " : "")}RAM</span>";
             Td(sb, $"<span class=\"name\">{H(e.Model)}{(flagged ? "<sup class=\"flag\" title=\"" + H(e.UsabilityNote) + "\">†</sup>" : "")}" +
-                   $"{(e.ExpertsInRam ? $" <span class=\"badge\" title=\"MoE model: {(e.RamSharePercent is { } rp ? rp + " % of the weights" : "part of the experts")} in system RAM ({H(system)}), the rest in VRAM\">MoE · {(e.RamSharePercent is { } rs ? rs + " % " : "")}RAM</span>" : "")}{thinkingBadge}</span>" +
+                   $"{ramBadge}{thinkingBadge}</span>" +
                    $"<span class=\"sub\">{H(file)}</span>", e.Model, "model");
             if (hasStrength)
             {
@@ -120,9 +132,11 @@ public static class LeaderboardHtml
         if (rows.Any(e => e.UsabilityNote.Length > 0))
             sb.Append("<p class=\"note\"><span class=\"flag\">†</span> Run warning. A combined share of 5 % or more truncated or invalid answers triggers this flag. " +
                       "Hover over the symbol for the reason.</p>\n");
-        if (anyRam)
+        if (anyRamOffload)
             sb.Append($"<p class=\"note\"><span class=\"badge\">MoE · xx % RAM</span> Mixture-of-experts model too large for {vramGb} GB: xx % of its weights " +
                       $"(experts that do not fit) stay in system RAM ({H(system)}), everything else in VRAM. Why this is allowed: see “MoE · RAM” below.</p>\n");
+        if (anyExpertCache)
+            sb.Append("<p class=\"note\"><span class=\"badge\">MoE · RAM + GPU cache</span> Expert weights are stored in system RAM and cached on the GPU as needed.</p>\n");
         sb.Append("<p class=\"note\">Click a column header to sort.</p>\n</section>\n");
 
         // ---- explanations ------------------------------------------------------------------------------
@@ -133,12 +147,15 @@ public static class LeaderboardHtml
         if (anyNativeThinking)
             Col(sb, "Native thinking", "The system prompt asks for an accurate final answer. The model's chat template handles the " +
                                        "thinking instructions and any effort setting. The badge identifies the run configuration.");
-        if (anyRam)
+        if (anyRamOffload)
             Col(sb, "MoE · RAM", $"A mixture-of-experts (MoE) model consists of many small expert networks, but uses only a few of them for each token " +
                                  $"(e.g. 3 of 35 billion parameters). Dense models have to fit completely into the {vramGb} GB of VRAM. A MoE model that is too large " +
                                  $"may keep the experts that do not fit in system RAM, where the CPU computes them: since only a few experts are needed per token, " +
                                  $"it stays fast, and this is how many people with a {vramGb} GB card run these models. The percentage is the share of the weights " +
                                  $"in RAM; the speed of these models also depends on RAM and CPU ({H(system)}). Quality per time shows the cost of it.");
+        if (anyExpertCache)
+            Col(sb, "MoE · RAM + GPU cache", "Expert weights are stored in system RAM. The GPU cache holds experts as they are loaded for inference. " +
+                                            "Hover over the badge to see the configured cache size in MiB.");
         if (hasStrength)
         {
             double top1 = rows[0].Ability?.Strength ?? 1;
@@ -153,7 +170,7 @@ public static class LeaderboardHtml
         Col(sb, "Quality per time", $"How much good answering a model delivers per minute: right minus wrong answers per minute of model time on the {H(gpu)}. " +
                                     "A model that is a little weaker but much faster can be the better choice in daily use; this column shows it. " +
                                     "Models in VRAM get faster or slower by a similar factor on another graphics card" +
-                                    (anyRam ? "; for the models marked MoE · RAM, system RAM and CPU matter too." : "."));
+                                    (anyRam ? ". System memory and the offload setup also affect speed for runs that use system RAM." : "."));
         Col(sb, "Accuracy", "The share of correct answers. Below: the 95 % range (Wilson interval). It puts the models in the same order as the strength, " +
                             "but squeezes the top: near 100 % every further percent is much harder to gain than in the middle, the strength shows that.");
         Col(sb, "Correct", "Correct answers out of all scored answers.");
@@ -175,7 +192,7 @@ public static class LeaderboardHtml
                   "The options of multiple-choice questions are shuffled the same way for every model.</p>\n");
         sb.Append($"<p><strong>Hardware and settings.</strong> Each model runs locally on one {H(gpu)} with {vramGb} GB of VRAM using " +
                   "llama-server (llama.cpp) or TabbyAPI / ExLlamaV3 for EXL3 quantizations. " +
-                  (anyRam ? $"MoE models can keep part of their experts in system RAM ({H(system)}). " : "") +
+                  (anyRam ? $"MoE models can keep expert weights in system RAM ({H(system)}). " : "") +
                   "Every question is sent on its own. ");
         if (rows.All(e => e.Definition.Temperature == def.Temperature && e.Definition.Seed == def.Seed && e.Definition.MaxTokens == def.MaxTokens))
         {
@@ -422,17 +439,18 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 """;
 }
 
-/// <summary>Maker, country and GGUF source of a model (model-info.json in the workspace, key = model alias).</summary>
-public sealed record ModelInfo(string Maker, string Country, string Gguf)
+/// <summary>Model attribution and optional per-run GPU cache sizes from model-info.json.</summary>
+public sealed record ModelInfo(string Maker, string Country, string Gguf, IReadOnlyDictionary<string, int>? ExpertCacheMiBByRun = null)
 {
     public static Dictionary<string, ModelInfo> Load(string path)
     {
         var map = new Dictionary<string, ModelInfo>(StringComparer.OrdinalIgnoreCase);
         if (!File.Exists(path)) return map;
-        if (System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path)) is not System.Text.Json.Nodes.JsonObject root) return map;
+        if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root) return map;
         foreach (var (alias, node) in root)
-            if (node is System.Text.Json.Nodes.JsonObject o)
-                map[alias] = new ModelInfo(o["maker"]?.GetValue<string>() ?? "", o["country"]?.GetValue<string>() ?? "", o["gguf"]?.GetValue<string>() ?? "");
+            if (node is JsonObject o)
+                map[alias] = new ModelInfo(o["maker"]?.GetValue<string>() ?? "", o["country"]?.GetValue<string>() ?? "", o["gguf"]?.GetValue<string>() ?? "",
+                                           o["expertCacheMiBByRun"]?.Deserialize<Dictionary<string, int>>());
         return map;
     }
 }

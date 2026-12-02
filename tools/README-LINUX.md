@@ -26,7 +26,9 @@ Models without a thinking switch (`./llmbench server` shows "no enable_thinking"
 `--thinking default`, otherwise the thinking check marks the run as not usable.
 The run refuses to start if a different model is loaded than the name in the run (empty = taken from the server).
 
-The run shows its progress in the console; Ctrl+C stops it cleanly (the results written so far are kept).
+The run shows its progress in the console. Ctrl+C stops it cleanly and keeps the results written so far.
+After an interruption, preview the continuation with `./llmbench resume <name> --dry-run`. Once `llama-server` is
+running again with the original model and arguments, use `./llmbench resume <name>`. Trailing request errors are retried.
 To keep it running after the ssh session ends, start it inside `tmux` (or `screen`). Without tmux:
 
 ```bash
