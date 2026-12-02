@@ -74,7 +74,7 @@ try
         File.WriteAllText(outHtml, HtmlRenderer.Render(data));
         Console.WriteLine($"HTML with names and tooltips: {outHtml}");
         var outBoard = Path.Combine(Path.GetDirectoryName(outPng)!, "leaderboard.html");
-        File.WriteAllText(outBoard, LeaderboardHtml.Render(grp, entries, Path.GetFileName(outHtml),
+        File.WriteAllText(outBoard, LeaderboardHtml.Render(data, Path.GetFileName(outHtml),
             Opt("gpu") ?? "RTX 5070 Ti", int.Parse(Opt("vram") ?? "16", CultureInfo.InvariantCulture), Opt("system") ?? "64 GB DDR5, Ryzen 9",
             ModelInfo.Load(Path.Combine(ws.Root, "model-info.json"))));
         Console.WriteLine($"Leaderboard page: {outBoard}");
@@ -84,8 +84,11 @@ try
         Console.WriteLine($"  #{HeatmapData.Color(k):X6}  {data.Legend(k)}");
     Console.WriteLine("  bottom row: solve rate over the shown runs, dark = none solves, white = all solve");
     Console.WriteLine();
-    foreach (var e in data.Rows)
-        Console.WriteLine($"  row {e.Position,2}: {e.RunName} {TextReport.Pct(e.Summary.Accuracy)}{(e.Ability != null ? $"  score {e.Ability.Score:0}" : "")}{(e.Ability?.Strength != null ? $"  strength {Rasch.FormatStrength(e.Ability.Strength)}×" : "")}{(e.UsabilityNote.Length > 0 ? " (" + e.UsabilityNote + ")" : "")}");
+    for (int i = 0; i < data.Rows.Count; i++)
+    {
+        var e = data.Rows[i];
+        Console.WriteLine($"  row {i + 1,2}: {e.RunName}  Net score {HeatmapData.NetScoreText(e)}  Accuracy {TextReport.Pct(e.Summary.Accuracy)}{(e.UsabilityNote.Length > 0 ? " (" + e.UsabilityNote + ")" : "")}");
+    }
     return 0;
 }
 catch (Exception ex) when (ex is BenchException or IOException or FormatException)

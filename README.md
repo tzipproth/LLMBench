@@ -22,41 +22,40 @@ GPU as needed. Every answer is stored in this repository, so every number on the
 
 ## Current results
 
-| # | Model | Strength | Quality per time | Accuracy | s / answer |
+Ranked by **net points per 100 scored tasks**. Correct answers earn points and wrong answers lose points.
+A negative score means wrong answers cost more points than correct answers earned.
+
+| # | Model | Net score | Quality per time | Accuracy | s / answer |
 |---:|---|---:|---:|---:|---:|
-| 1 | daisyrose-27b (Native thinking) | **109×** | 2.6 / min | 95.0 % | 21.3 |
-| 2 | qwen3.8-27b-exl3 (EXL3 4.00 bpw, TabbyAPI) | **72×** | 2.6 / min | 93.1 % | 20.3 |
-| 3 | inkling2-mini (MoE, six expert layers in RAM) | **64×** | 1.6 / min | 92.6 % | 34.1 |
-| 4 | qwen3.8-27b | **64×** | 2.6 / min | 92.4 % | 19.8 |
-| 5 | nemotron35-bolt-74b (Native thinking, MoE · RAM + GPU cache) | **56×** | 4.4 / min | 91.7 % | 11.8 |
-| 6 | gemma4-26b-a4b (MoE, 17 % RAM) | **48×** | 9.1 / min | 90.6 % | 5.5 |
-| 7 | qwen3.6-35b-a3b (MoE, 32 % RAM) | **35×** | 3.8 / min | 88.5 % | 12.9 |
-| 8 | gemma4-12b | **33×** | 12.3 / min | 88.1 % | 3.8 |
-| 9 | qwen3.5-9b | **20×** | 3.3 / min | 83.7 % | 13.5 |
-| 10 | muse-glimmer-30b | **15×** | 1.2 / min | 81.3 % | 39.8 |
-| 11 | gpt-oss-20b | **14×** | 4.2 / min | 79.8 % | 9.9 |
-| 12 | gemma4-e4b | **10×** | 5.5 / min | 76.1 % | 6.2 |
-| 13 | ministral3-14b | **7.5×** | 1.9 / min | 72.7 % | 17.4 |
-| 14 | phi-4-14b | **7.4×** | 6.0 / min | 71.8 % | 5.0 |
-| 15 | lfm2.5-24b-a2b | **6.5×** | 2.8 / min | 70.7 % | 13.9 |
-| 16 | granite-4.2-8b | **5.0×** | 1.0 / min | 67.1 % | 32.1 |
-| 17 | lfm3-1.7b | **3.6×** | 2.6 / min | 62.5 % | 12.3 |
-| 18 | ernie4.5-21b-a3b | **3.0×** | 1.5 / min | 59.2 % | 19.6 |
-| 19 | lfm2-24b-a2b | **2.1×** | 7.5 / min | 53.5 % | 1.3 |
-| 20 | lfm2-8b-a1b | **1.3×** | 1.5 / min | 45.2 % | 3.1 |
-| 21 | llama3.1-8b | **1.0×** | 0.2 / min | 41.1 % | 10.7 |
-| 22 | mistral-7b-v0.3 | **0.38×** | −8.4 / min | 27.5 % | 1.7 |
+| 1 | daisyrose-27b (Native thinking) | **91.7** | 2.6 / min | 95.0 % | 21.3 |
+| 2 | inkling2-mini (MoE, six expert layers in RAM) | **91.3** | 1.6 / min | 92.6 % | 34.1 |
+| 3 | qwen3.8-27b-exl3 (EXL3 4.00 bpw, TabbyAPI) | **88.3** | 2.6 / min | 93.1 % | 20.3 |
+| 4 | qwen3.8-27b | **87.3** | 2.6 / min | 92.4 % | 19.8 |
+| 5 | nemotron35-bolt-74b (Native thinking, MoE · RAM + GPU cache) | **86.2** | 4.4 / min | 91.7 % | 11.8 |
+| 6 | gemma4-26b-a4b (MoE, 17 % RAM) | **83.2** | 9.1 / min | 90.6 % | 5.5 |
+| 7 | qwen3.6-35b-a3b (MoE, 32 % RAM) | **80.7** | 3.8 / min | 88.5 % | 12.9 |
+| 8 | muse-glimmer-30b | **79.2** | 1.2 / min | 81.3 % | 39.8 |
+| 9 | gemma4-12b | **79.0** | 12.3 / min | 88.1 % | 3.8 |
+| 10 | qwen3.5-9b | **74.0** | 3.3 / min | 83.7 % | 13.5 |
+| 11 | gpt-oss-20b | **69.8** | 4.2 / min | 79.8 % | 9.9 |
+| 12 | lfm2.5-24b-a2b | **65.5** | 2.8 / min | 70.7 % | 13.9 |
+| 13 | gemma4-e4b | **57.3** | 5.5 / min | 76.1 % | 6.2 |
+| 14 | granite-4.2-8b | **55.9** | 1.0 / min | 67.1 % | 32.1 |
+| 15 | ministral3-14b | **55.0** | 1.9 / min | 72.7 % | 17.4 |
+| 16 | lfm3-1.7b | **52.4** | 2.6 / min | 62.5 % | 12.3 |
+| 17 | phi-4-14b | **49.2** | 6.0 / min | 71.8 % | 5.0 |
+| 18 | ernie4.5-21b-a3b | **48.0** | 1.5 / min | 59.2 % | 19.6 |
+| 19 | lfm2-24b-a2b | **16.6** | 7.5 / min | 53.5 % | 1.3 |
+| 20 | lfm2-8b-a1b | **7.8** | 1.5 / min | 45.2 % | 3.1 |
+| 21 | llama3.1-8b | **3.1** | 0.2 / min | 41.1 % | 10.7 |
+| 22 | mistral-7b-v0.3 | **−23.6** | −8.4 / min | 27.5 % | 1.7 |
 
-The [leaderboard](https://tzipproth.github.io/LLMBench/leaderboard.html) has the 95 % ranges, model files and an explanation of
-every column. Position follows the measured accuracy. Use `llmbench compare <runA> <runB>` for a paired statistical comparison.
-
-- **Strength**: how many times higher the odds (right : wrong) of solving a question are than those of
-  Llama 3.1 8B (= 1×). On a question that Llama 3.1 8B solves half of the time, a model with 64× is right 98 % of
-  the time. Ratios are meaningful: 40× has twice the odds of 20×.
-- **Quality per time**: right minus wrong answers per minute on the RTX 5070 Ti. Wrong answers cost, so fast
-  guessing does not pay (see Mistral 7B).
-- **Accuracy**: share of correct answers. Same order as the strength, but it squeezes the top, where every further
-  percent is much harder to get.
+- **Net score** awards 1 point for a correct answer and deducts 1 for a wrong free answer. A wrong choice among
+  *k* options costs 1/(*k*−1), so random choices average zero. Invalid and truncated answers earn zero and count
+  toward the denominator. The table uses the score before rounding to determine position.
+- **Quality per time** gives the total net points earned per minute on the RTX 5070 Ti.
+- **Accuracy** is the share of scored tasks answered correctly. The full leaderboard includes its 95 % interval
+  and the exact model files. Use `llmbench compare <runA> <runB>` for a paired comparison of accuracy.
 
 DaisyRose-27B, RadixArk's post-trained Qwen3.8-27B, delivered 629 correct answers in bartowski's `IQ4_XS` GGUF.
 It answered 17 more variants correctly than the Qwen3.8-27B GGUF run and 13 more than the EXL3 run. Six replies
@@ -120,7 +119,7 @@ catalog names the origin of every question.
 - Multiple-choice options are added as `A. … B. …`, shuffled with a fixed seed, so every model sees the same order.
 - Temperature 0, seed 42, at most 7,000 output tokens including reasoning and the final answer. This shared cap
   fits both Qwen3.8-27B runs' 8,192-token context with room for the longest observed prompt (822 tokens).
-  Accuracy and strength reflect performance with this generation budget. Quality per time accounts for the
+  Accuracy and net score reflect performance with this generation budget. Quality per time accounts for the
   actual time spent on each reply, including replies that hit the cap.
 - The original v5 setup disables thinking where the model supports a switch and leaves it to the server otherwise.
   Native thinking runs use the setup below. [auto/models.json](auto/models.json) records the `llama-server` arguments
@@ -128,8 +127,8 @@ catalog names the origin of every question.
 - **Scoring** reads only the final answer, never the reasoning: the last line starting with `Final Answer:`
   (fallbacks: `Final Answer:` within a line, a line starting with `Answer:`, a single short line, a last line that
   is only `\boxed{…}`). Numbers are
-  compared as numbers, options by letter or text. Answers cut off at the token limit count as wrong; models with
-  5 % or more of them are marked on the leaderboard.
+  compared as numbers, options by letter or text. Truncated and invalid replies count as misses for accuracy
+  and earn zero net points. A combined share of 5 % or more triggers the leaderboard warning.
 
 ### Native thinking
 
@@ -153,14 +152,13 @@ The v5 benchmark default remains `neutral.txt` pending a paired comparison on th
 Changing only the system prompt would measure its effect before changing the thinking mode or effort.
 [llama.cpp server options](https://github.com/ggml-org/llama.cpp/blob/e300919cc/tools/server/README.md)
 
-### Strength scale
+### Rasch scale
 
-Accuracy depends on how easy the questions are and compresses the differences at the top. LLMBench therefore fits a
-Rasch model (item response theory) to the answers of all models once:
-P(correct) = c + (1 − c) / (1 + e^(b − θ)), with θ = ability of the model, b = difficulty of the question variant and
-c = 1/options for multiple choice (guessing floor), 0 for free answers. The difficulties are then frozen
-([calibrations/](calibrations/)), so a model added later lands on the same scale and the values of the earlier
-models never change. Strength = e^(θ − θ<sub>Llama 3.1 8B</sub>).
+LLMBench uses a Rasch model to estimate question difficulty and run ability from the calibration runs.
+The estimated probability of a correct answer is P(correct) = c + (1 − c) / (1 + e^(b − θ)).
+Here θ is run ability, b is question difficulty and c is the guessing floor (1/options for multiple choice, 0
+for free answers). The point scale is score = 1000 + (400 / ln(10)) × θ. Its origin is a convention, so point
+differences are the relevant comparison. Later runs use the same fixed question difficulties. [Calibrations](calibrations/)
 
 ## Tools
 
@@ -191,7 +189,7 @@ On Windows, `llmbench.cmd <command>` runs the CLI from the project folder; the G
 2. Run all 662 questions: `llmbench run v5-<model> --server http://127.0.0.1:8081`
    (add `--thinking default` if the model has no thinking switch). The run refuses to start if the server runs a
    different model than the run name says.
-3. `llmbench leaderboard` shows the model next to the others, already on the frozen strength scale.
+3. `llmbench leaderboard` shows the model next to the others on the shared, calibrated Rasch scale.
 4. `llmbench-heatmap` regenerates the heatmap and the leaderboard page.
 
 Other OpenAI compatible servers work too if they are already running, e.g. TabbyAPI with an EXL3 quant:
@@ -233,7 +231,7 @@ saves the old log as `results.before-resume-*.jsonl` in the run folder.
 catalogs/core-v5.json        the questions (base + variants)
 prompts/neutral.txt          system prompt
 runs/v5-<model>/             one folder per model: run.json (parameters) + results.jsonl (every request and reply)
-calibrations/                frozen question difficulties of the strength scale
+calibrations/                frozen question difficulties for the Rasch scale
 docs/                        leaderboard, heatmap, overview of all questions
 auto/models.json             llama-server arguments of every model
 run-defaults.json            parameters every new run starts with

@@ -16,28 +16,14 @@ public static class LeaderboardHtml
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public static string Render(LeaderboardGroup group, IList<LeaderboardEntry> shown, string heatmapFile, string gpu, int vramGb, string system,
+    public static string Render(HeatmapData data, string heatmapFile, string gpu, int vramGb, string system,
                                 IReadOnlyDictionary<string, ModelInfo> info)
     {
-        var rows = Leaderboard.AssignRanks(shown.ToList());
+        var group = data.Group;
+        var rows = data.Rows;
         var first = rows[0];
         var def = first.Definition;
         var cal = group.Calibration;
-        var reference = cal?.ReferenceRun is { } rr ? rows.FirstOrDefault(e => e.RunName == rr)?.Model ?? rr : null;
-        bool hasStrength = reference != null && rows.Any(e => e.Ability?.Strength != null);
-
-        // common log scale of the strength chart: 1-2-5 steps around all 95 % ranges
-        double[] ticks = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
-        double lo = 0.1, hi = 100;
-        if (hasStrength)
-        {
-            var withS = rows.Where(e => e.Ability?.Strength != null).ToList();
-            double min = withS.Min(e => e.Ability!.StrengthLow!.Value), max = withS.Max(e => e.Ability!.StrengthHigh!.Value);
-            lo = ticks.LastOrDefault(t => t <= min, ticks[0]);
-            hi = ticks.FirstOrDefault(t => t >= max, ticks[^1]);
-        }
-        double Frac(double v) => 100 * (Math.Log(v) - Math.Log(lo)) / (Math.Log(hi) - Math.Log(lo));
-        string Pos(double v) => Frac(v).ToString("0.##", Inv) + "%";
 
         var sb = new StringBuilder();
         sb.Append(Head);
@@ -64,35 +50,28 @@ public static class LeaderboardHtml
 
         // ---- table -------------------------------------------------------------------------------------
         sb.Append("<section class=\"board\">\n<p class=\"note scroll-hint\" id=\"lb-overflow\" hidden>Scroll right to see the remaining columns.</p>\n" +
-                  "<p class=\"note table-note\">Position follows measured accuracy. Small differences can be statistically inconclusive.</p>\n" +
+                  "<p class=\"note table-note\">Ranked by net points per 100 scored tasks. Correct answers earn points, wrong answers lose points, and unanswered tasks earn zero.</p>\n" +
                   "<div class=\"scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Model results\"><table id=\"lb\">\n<thead><tr>");
-        Th(sb, "Position", "num", "pos", "Position by measured accuracy");
+        Th(sb, "Position", "num", "pos", "Position by net score");
         Th(sb, "Model", "", "model", null);
-        if (hasStrength)
-        {
-            Th(sb, "Strength", "num", "strength", $"Odds of solving a question, compared with {reference} (= 1×); 95 % range below");
-            sb.Append("<th class=\"plot\" aria-hidden=\"true\"><div class=\"axis\">");
-            foreach (var t in ticks.Where(t => t >= lo && t <= hi))
-                sb.Append($"<span style=\"left:{Pos(t)}\">{t.ToString("0.##", Inv)}×</span>");
-            sb.Append("</div></th>");
-        }
-        Th(sb, "Quality per time", "num", "npm", $"Right minus wrong answers per minute on the {gpu}");
+        Th(sb, "Net score", "num", "net", "Net points per 100 scored tasks", "descending");
+        sb.Append("<th class=\"plot\" aria-hidden=\"true\"><div class=\"axis\"><span>−100</span><span>0</span><span>100</span></div></th>");
+        Th(sb, "Quality per time", "num", "npm", $"Net points per minute on the {gpu}");
         Th(sb, "Accuracy", "num", "acc", "Share of correct answers, 95 % range");
         Th(sb, "Correct", "num", "correct", "Correct answers / scored answers");
         Th(sb, "s / answer", "num", "spa", $"Mean seconds per answer on the {gpu}");
-        Th(sb, "Quality", "num", "net", "Right minus wrong answers, per 100 answers");
         Th(sb, "Invalid answers", "num", "invalid", "Share of scored answers with no usable final answer");
         Th(sb, "Token limit reached", "num", "truncated", "Share of scored answers cut off at the output token limit");
         sb.Append("</tr></thead>\n<tbody>\n");
 
-        foreach (var e in rows)
+        for (int i = 0; i < rows.Count; i++)
         {
+            var e = rows[i];
             var s = e.Summary;
             var b = s.Budget;
-            var a = e.Ability;
             bool flagged = e.UsabilityNote.Length > 0;
-            sb.Append($"<tr{(e.Position == 1 ? " class=\"top1\"" : "")}>");
-            Td(sb, e.Position.ToString(Inv), e.Position, "num muted");
+            sb.Append($"<tr{(i == 0 && b != null ? " class=\"top1\"" : "")}>");
+            Td(sb, b != null ? (i + 1).ToString(Inv) : "—", i + 1, "num muted");
             // only ".gguf" is cut: an EXL3 model is a folder whose name has dots ("Qwen3.8-27B-exl3-4bpw")
             var file = e.ModelFile.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? e.ModelFile[..^5] : e.ModelFile;
             var thinkingBadge = e.UsesNativeThinking
@@ -107,23 +86,18 @@ public static class LeaderboardHtml
             Td(sb, $"<span class=\"name\">{H(e.Model)}{(flagged ? "<sup class=\"flag\" title=\"" + H(e.UsabilityNote) + "\">†</sup>" : "")}" +
                    $"{ramBadge}{thinkingBadge}</span>" +
                    $"<span class=\"sub\">{H(file)}</span>", e.Model, "model");
-            if (hasStrength)
+            Td(sb, HeatmapData.NetScoreText(e), b?.NetScore ?? -2, "num strong");
+            if (b != null)
             {
-                if (a?.Strength is { } st)
-                {
-                    Td(sb, $"{Rasch.FormatStrength(st)}×<span class=\"sub\">{Rasch.FormatStrength(a.StrengthLow)}–{Rasch.FormatStrength(a.StrengthHigh)}</span>", st, "num strong");
-                    sb.Append($"<td class=\"plot\"><div class=\"track\" title=\"Strength {Rasch.FormatStrength(st)}×, 95 % range {Rasch.FormatStrength(a.StrengthLow)}–{Rasch.FormatStrength(a.StrengthHigh)}\">" +
-                              $"<span class=\"ref\" style=\"left:{Pos(1)}\"></span>" +
-                              $"<span class=\"ci\" style=\"left:{Pos(a.StrengthLow!.Value)};right:{(100 - Frac(a.StrengthHigh!.Value)).ToString("0.##", Inv)}%\"></span>" +
-                              $"<span class=\"dot\" style=\"left:{Pos(st)}\"></span></div></td>");
-                }
-                else { Td(sb, "-", -1.0, "num"); sb.Append("<td class=\"plot\"></td>"); }
+                string width = (50 * Math.Abs(b.NetScore)).ToString("0.##", Inv);
+                string side = b.NetScore < 0 ? "right" : "left";
+                sb.Append($"<td class=\"plot\" aria-hidden=\"true\"><div class=\"track\"><span style=\"{side}:50%;width:{width}%\"></span></div></td>");
             }
-            Td(sb, b?.NetPerMinute is { } npm ? npm.ToString("0.0", Inv).Replace("-", "−") + "<span class=\"pm\">/ min</span>" : "-", b?.NetPerMinute ?? -9, "num strong");
+            else sb.Append("<td class=\"plot\"></td>");
+            Td(sb, b?.NetPerMinute is { } npm ? npm.ToString("0.0", Inv).Replace("-", "−") + "<span class=\"pm\">/ min</span>" : "-", b?.NetPerMinute ?? -9, "num");
             Td(sb, s.Accuracy is { } acc ? $"{Pct(acc)}<span class=\"sub\">{(s.CiLow ?? 0) * 100:0}–{(s.CiHigh ?? 0) * 100:0} %</span>" : "-", s.Accuracy ?? -1, "num");
             Td(sb, $"{s.Correct}<span class=\"muted\"> / {s.Scored}</span>", s.Correct, "num");
             Td(sb, e.SecondsPerAnswer is { } spa ? spa.ToString("0.0", Inv) : "-", e.SecondsPerAnswer ?? 1e9, "num");
-            Td(sb, b != null ? Pct(b.NetScore) : "-", b?.NetScore ?? -9, "num");
             TdAnswerShare(sb, s.Invalid, s.Scored);
             TdAnswerShare(sb, s.Truncated, s.Scored);
             sb.Append("</tr>\n");
@@ -141,8 +115,10 @@ public static class LeaderboardHtml
 
         // ---- explanations ------------------------------------------------------------------------------
         sb.Append("<section class=\"explain\">\n<h2>How to read the columns</h2>\n<dl class=\"cols\">\n");
-        Col(sb, "Position", "Order by the observed share of correct answers. For a direct comparison, <code>llmbench compare</code> " +
-                            "uses the answers to the same questions in a paired McNemar test.");
+        Col(sb, "Position", "Order by net score before rounding. Small gaps can occur by chance.");
+        Col(sb, "Net score", "Net points per 100 scored tasks. A correct answer earns 1 point, a wrong free answer loses 1, " +
+                             "and a wrong choice among <em>k</em> options loses 1/(<em>k</em>−1). Random choices average zero. " +
+                             "Invalid and truncated replies earn zero. A negative score means wrong answers cost more points than correct answers earned.");
         Col(sb, "Model", "The model name and below it the exact model file (quantization), so the result can be reproduced.");
         if (anyNativeThinking)
             Col(sb, "Native thinking", "The system prompt asks for an accurate final answer. The model's chat template handles the " +
@@ -156,28 +132,12 @@ public static class LeaderboardHtml
         if (anyExpertCache)
             Col(sb, "MoE · RAM + GPU cache", "Expert weights are stored in system RAM. The GPU cache holds experts as they are loaded for inference. " +
                                             "Hover over the badge to see the configured cache size in MiB.");
-        if (hasStrength)
-        {
-            double top1 = rows[0].Ability?.Strength ?? 1;
-            string P(double odds) => (100 * odds / (odds + 1)).ToString("0", Inv) + " %";
-            Col(sb, "Strength", $"How much better a model is, as a plain factor: how many times higher its odds (right : wrong) of solving a question are than those of " +
-                                $"<strong>{H(reference!)}</strong> (= 1×). Example: on a question that {H(reference!)} gets right half of the time (odds 1 : 1), " +
-                                $"{H(rows[0].Model)} with {Rasch.FormatStrength(top1)}× has odds of {Rasch.FormatStrength(top1)} : 1 and is right {P(top1)} of the time; " +
-                                $"on a question {H(reference!)} gets right only 1 time in 10 (odds 1 : 9), it is right {P(top1 / 9)} of the time. " +
-                                "Ratios between models are meaningful too: 40× has twice the odds of 20×. " +
-                                "The chart uses a log scale; the line shows the 95 % range. Where two lines overlap a lot, the order of the two models is not certain.");
-        }
-        Col(sb, "Quality per time", $"How much good answering a model delivers per minute: right minus wrong answers per minute of model time on the {H(gpu)}. " +
-                                    "A model that is a little weaker but much faster can be the better choice in daily use; this column shows it. " +
-                                    "Models in VRAM get faster or slower by a similar factor on another graphics card" +
-                                    (anyRam ? ". System memory and the offload setup also affect speed for runs that use system RAM." : "."));
-        Col(sb, "Accuracy", "The share of correct answers. Below: the 95 % range (Wilson interval). It puts the models in the same order as the strength, " +
-                            "but squeezes the top: near 100 % every further percent is much harder to gain than in the middle, the strength shows that.");
+        Col(sb, "Quality per time", $"Total net points divided by the minutes spent answering on the {H(gpu)}." +
+                                    (anyRam ? " System memory and the offload setup also affect speed for runs that use system RAM." : ""));
+        Col(sb, "Accuracy", "The share of scored tasks answered correctly, with a 95 % Wilson interval. " +
+                            "Use <code>llmbench compare</code> for a paired comparison of accuracy on the same questions.");
         Col(sb, "Correct", "Correct answers out of all scored answers.");
         Col(sb, "s / answer", $"Mean time per answer in seconds on the {H(gpu)}. Depends on the speed of the model and on how much it writes before it answers.");
-        Col(sb, "Quality", "Right minus wrong answers per 100 answers: what the answers are worth if you trust them. No usable answer counts 0. " +
-                           "A wrong multiple-choice answer with <em>k</em> options costs only 1/(<em>k</em>−1), so guessing gains nothing. " +
-                           "A model that is often wrong drops further here than in accuracy. Quality per time is the same value per minute instead of per answer.");
         Col(sb, "Invalid answers", "Share of scored answers with no usable final answer. These count as wrong in accuracy.");
         Col(sb, "Token limit reached", "Share of scored answers cut off at the output token limit. These count as wrong in accuracy.");
         sb.Append("</dl>\n");
@@ -207,10 +167,10 @@ public static class LeaderboardHtml
         foreach (var prompt in rows.Where(e => e.Header.SystemPrompt is not null).GroupBy(e => e.Header.SystemPrompt!).OrderByDescending(g => g.Count()))
             sb.Append($"<p><strong>System prompt</strong> <code>{H(prompt.First().SystemPrompt)}</code></p>\n<blockquote>{H(prompt.Key)}</blockquote>\n");
         sb.Append("<p><strong>Scoring.</strong> Only the final answer counts: the line starting with “Final Answer:”, compared with the solution " +
-                  "(numbers as numbers, options by letter or text). The reasoning before it is not graded. Answers cut off at the output limit count as wrong.</p>\n");
+                  "(numbers as numbers, options by letter or text). A reply cut off at the output limit earns zero net points and counts as a miss for accuracy.</p>\n");
         if (cal != null)
-            sb.Append($"<p><strong>Strength scale.</strong> The difficulty of every question was estimated once from the answers of the first {cal.Runs.Count} models (Rasch model with a guessing floor for " +
-                      $"multiple choice) on {cal.CreatedAt:yyyy-MM-dd} and is now fixed. Models added later are placed on the same scale without changing it, and {H(reference ?? "the reference model")} stays the reference (= 1×).</p>\n");
+            sb.Append($"<p><strong>Rasch scale.</strong> Question difficulties were estimated from the first {cal.Runs.Count} runs on {cal.CreatedAt:yyyy-MM-dd}. " +
+                      "The calibration fixes those difficulties, so later runs can be scored on the same point scale.</p>\n");
         sb.Append("</div>\n</section>\n");
 
         sb.Append($"<footer>Generated {DateTime.Now:yyyy-MM-dd} by LLMBench {H(BenchRunner.Version)} · {H(string.Join(", ", group.CatalogFiles))} · question set {H(group.QuestionSetHash[..8])}</footer>\n");
@@ -228,8 +188,8 @@ public static class LeaderboardHtml
     private static void Fact(StringBuilder sb, string value, string label) =>
         sb.Append($"<div><dt>{H(label)}</dt><dd>{H(value)}</dd></div>");
 
-    private static void Th(StringBuilder sb, string text, string cls, string key, string? title) =>
-        sb.Append($"<th class=\"{cls}\" data-key=\"{key}\"{(title != null ? $" title=\"{H(title)}\"" : "")} tabindex=\"0\" aria-sort=\"none\">{H(text)}</th>");
+    private static void Th(StringBuilder sb, string text, string cls, string key, string? title, string sort = "none") =>
+        sb.Append($"<th class=\"{cls}\" data-key=\"{key}\"{(title != null ? $" title=\"{H(title)}\"" : "")} tabindex=\"0\" aria-sort=\"{sort}\">{H(text)}</th>");
 
     private static void Td(StringBuilder sb, string html, object sortValue, string cls)
     {
@@ -256,13 +216,12 @@ public static class LeaderboardHtml
     }
 
     /// <summary>
-    /// Who made the models: one row per maker, grouped by country. The country with the strongest model comes first, within a
-    /// country the maker with the strongest model; the models of a maker are listed from strong to weak. Models without an
-    /// entry in model-info.json are left out.
+    /// Who made the models: one row per maker, grouped by country. Sort countries, makers and models by their best score.
+    /// Models without an entry in model-info.json are left out.
     /// </summary>
     private static void Makers(StringBuilder sb, IList<LeaderboardEntry> rows, IReadOnlyDictionary<string, ModelInfo> info)
     {
-        static double Key(LeaderboardEntry e) => e.Ability?.Strength ?? e.Summary.Accuracy ?? 0;
+        static double? Key(LeaderboardEntry e) => e.Summary.Budget?.NetScore;
         var known = rows.Where(e => info.ContainsKey(e.Model) && info[e.Model].Maker.Length > 0).ToList();
         if (known.Count == 0) return;
         var makers = known
@@ -273,8 +232,9 @@ public static class LeaderboardHtml
             .SelectMany(c => c.OrderByDescending(m => Key(m.Models[0])))
             .ToList();
 
+        var columns = "Net score · quantized by";
         sb.Append("<h2>Who made the models</h2>\n<div class=\"scroll\"><table class=\"makers\">\n<thead><tr><th>Company</th><th>Country</th>" +
-                  "<th>Models, strongest first <span class=\"muted\">(strength · quantized by)</span></th></tr></thead>\n<tbody>\n");
+                  $"<th>Models <span class=\"muted\">({columns})</span></th></tr></thead>\n<tbody>\n");
         string? lastCountry = null;
         foreach (var (maker, country, models) in makers)
         {
@@ -284,8 +244,8 @@ public static class LeaderboardHtml
             foreach (var e in models)
             {
                 var gguf = info[e.Model].Gguf;
-                var strength = e.Ability?.Strength is { } st ? $"{Rasch.FormatStrength(st)}×" : "";
-                sb.Append($"<span class=\"chip\">{H(e.Model)} <b>{strength}</b>{(gguf.Length > 0 ? $" <span class=\"muted\">· {H(gguf)}</span>" : "")}</span>");
+                var score = e.Summary.Budget != null ? $" <b>{HeatmapData.NetScoreText(e)}</b>" : "";
+                sb.Append($"<span class=\"chip\">{H(e.Model)}{score}{(gguf.Length > 0 ? $" <span class=\"muted\">· {H(gguf)}</span>" : "")}</span>");
             }
             sb.Append("</td></tr>\n");
         }
@@ -345,7 +305,7 @@ th { position: relative; padding: 12px 10px 30px; font-size: 12px; font-weight: 
 th:hover, th:focus-visible { color: var(--text); outline: none; }
 th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
 th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
-th.plot { cursor: default; min-width: 250px; }
+th.plot { cursor: default; min-width: 110px; }
 td { padding: 11px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--accent-soft); }
@@ -366,15 +326,13 @@ th.num { text-align: right; }
   letter-spacing: .04em; line-height: 16px; vertical-align: 2px; color: var(--text-2); border: 1px solid var(--line-strong); cursor: help; }
 .flag { color: var(--flag); font-weight: 700; margin-left: 2px; cursor: help; }
 #lb .plot { padding-inline: 14px; }
-.axis { position: absolute; left: 14px; right: 14px; bottom: 9px; height: 14px; }
-.axis span { position: absolute; transform: translateX(-50%); font-size: 10px; font-weight: 400; color: var(--text-3); }
+.axis { position: absolute; left: 14px; right: 14px; bottom: 9px; display: flex; justify-content: space-between;
+  font-size: 10px; font-weight: 400; color: var(--text-3); }
+.axis span:nth-child(2) { position: absolute; left: 50%; transform: translateX(-50%); }
 .track { position: relative; height: 22px; background:
-  linear-gradient(var(--track), var(--track)) center / 100% 2px no-repeat; border-radius: 4px; }
-.track .ci { position: absolute; top: 5px; height: 12px; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
-  background: linear-gradient(var(--accent), var(--accent)) center / 100% 2px no-repeat; }
-.track .ref { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-strong); }
-.track .dot { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+  linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 14px no-repeat,
+  linear-gradient(var(--track), var(--track)) center / 100% 2px no-repeat; }
+.track span { position: absolute; top: 8px; height: 6px; background: var(--accent); }
 .note { margin: 10px 2px 0; font-size: 13px; color: var(--text-3); }
 .scroll-hint, .table-note { margin: 0 2px 8px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin: 0; }

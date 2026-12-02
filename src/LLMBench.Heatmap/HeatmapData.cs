@@ -1,3 +1,4 @@
+using System.Globalization;
 using LLMBench.Core.Runs;
 using LLMBench.Core.Scoring;
 using LLMBench.Core.Stats;
@@ -31,9 +32,14 @@ public sealed class HeatmapData
 
     public static string ItemKey(ItemRecord i) => $"{i.QuestionId}/{i.VariantId}#{i.Repetition}";
 
+    public static string NetScoreText(LeaderboardEntry entry) => entry.Summary.Budget is { } budget
+        ? (100 * budget.NetScore).ToString("0.0", CultureInfo.InvariantCulture).Replace("-", "−")
+        : "—";
+
     public static HeatmapData Build(LeaderboardGroup group, List<LeaderboardEntry> entries, HeatmapOptions opt)
     {
-        var rows = Leaderboard.AssignRanks(entries);
+        var rows = entries.OrderByDescending(e => e.Summary.Budget?.NetScore)
+            .ThenBy(e => e.RunName, StringComparer.Ordinal).ToList();
         var maps = rows.Select(e => e.Items.GroupBy(ItemKey).ToDictionary(g => g.Key, g => g.Last())).ToList();
 
         // all keys, with the catalog position from the most complete run

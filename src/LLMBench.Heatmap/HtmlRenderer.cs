@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using LLMBench.Core.Stats;
@@ -6,14 +5,13 @@ using LLMBench.Core.Stats;
 namespace LLMBench.Heatmap;
 
 /// <summary>
-/// The same picture as a self-contained HTML page: run names and accuracy on the left, tier labels on top,
+/// The same picture as a self-contained HTML page: net scores and run names on the left, tier labels on top,
 /// zoom, and a tooltip per cell (question, status, answer, tokens, seconds). No external files or libraries.
 /// </summary>
 public static class HtmlRenderer
 {
     public static string Render(HeatmapData d)
     {
-        var inv = CultureInfo.InvariantCulture;
         var xs = PngRenderer.ColumnX(d, out int width);
         var kinds = Enum.GetValues<CellKind>();
         var data = new
@@ -29,9 +27,7 @@ public static class HtmlRenderer
             {
                 name = e.RunName,
                 acc = TextReport.Pct(e.Summary.Accuracy),
-                net = e.Summary.Budget != null ? TextReport.Pct(e.Summary.Budget.NetScore) : "-",
-                score = e.Ability != null ? e.Ability.Score.ToString("0", System.Globalization.CultureInfo.InvariantCulture) +
-                        (e.Ability.Strength != null ? $"  {Rasch.FormatStrength(e.Ability.Strength)}×" : "") : "",
+                netScore = HeatmapData.NetScoreText(e),
                 note = e.UsabilityNote,
                 nativeThinking = e.UsesNativeThinking,
             }).ToArray(),
@@ -69,8 +65,8 @@ public static class HtmlRenderer
 <h1>LLMBench – result per question</h1>
 <div class="sub" id="sub"></div>
 <div class="bar">Zoom <select id="zoom"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
- &nbsp; one square per question variant, columns grouped by tier (easy → hard within each tier), rows = runs (best first);
- bottom row: solve rate over all runs (white = all solve, dark = none)</div>
+ &nbsp; Each square is one question variant. Columns are grouped by tier. Rows are ordered by net points per 100 scored tasks.
+ The bottom row shows the solve rate across runs (white = all solved).</div>
 <div class="legend" id="legend"></div>
 <div class="bar">Gray run names mark a warning, for example when truncated and invalid answers together account for at least 5 %.</div>
 <div class="wrap"><canvas id="c"></canvas></div>
@@ -99,7 +95,7 @@ function draw(){
   D.rows.forEach((r, ri) => {
     const y = TOP + ri * p;
     ctx.fillStyle = r.note ? '#888' : '#ddd';
-    ctx.fillText(`${r.name}${r.nativeThinking ? ' · Native thinking' : ''}  ${r.acc}${r.score ? '  ' + r.score : ''}`, 4, y + p / 2, LABEL - 8);
+    ctx.fillText(`${r.netScore}  ${r.name}${r.nativeThinking ? ' · Native thinking' : ''}`, 4, y + p / 2, LABEL - 8);
     D.cells[ri].forEach((cell, ci) => {
       ctx.fillStyle = cell ? D.colors[cell[0]] : D.colors[0];
       ctx.fillRect(LABEL + (D.xs[ci] + 1) * z, y + z, D.square * z, D.square * z);
@@ -121,7 +117,7 @@ cv.addEventListener('mousemove', ev => {
   const c = D.cols[ci]; let t = `${c.id}  (tier ${c.tier}, solved by ${Math.round(c.rate * 100)} % of the runs)\n\n${c.q}`;
   if (ri >= 0 && ri < D.rows.length) {
     const cell = D.cells[ri][ci], r = D.rows[ri];
-    t = `${r.name}${r.nativeThinking ? ' · Native thinking' : ''}\n` + (cell ? `${D.legend[cell[0]]}\nanswer: ${cell[3]}\nexpected: ${cell[4]}\n${cell[1]} tokens, ${cell[2]} s\n\n` : 'not answered\n\n') + t;
+    t = `${r.name}${r.nativeThinking ? ' · Native thinking' : ''}\nNet score ${r.netScore} · Accuracy ${r.acc}\n` + (cell ? `${D.legend[cell[0]]}\nanswer: ${cell[3]}\nexpected: ${cell[4]}\n${cell[1]} tokens, ${cell[2]} s\n\n` : 'not answered\n\n') + t;
   } else if (!(y >= cy && y < cy + p)) { tip.style.display = 'none'; return; }
   tip.textContent = t; tip.style.display = 'block';
   tip.style.left = Math.min(ev.clientX + 14, innerWidth - 540) + 'px'; tip.style.top = (ev.clientY + 14) + 'px';
