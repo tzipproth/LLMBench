@@ -141,6 +141,7 @@ public static class LeaderboardHtml
         Col(sb, "Invalid answers", "Share of scored answers with no usable final answer. These count as wrong in accuracy.");
         Col(sb, "Token limit reached", "Share of scored answers cut off at the output token limit. These count as wrong in accuracy.");
         sb.Append("</dl>\n");
+        sb.Append(AbortedRuns).Append('\n');
         Makers(sb, rows, info);
 
         sb.Append($"<a class=\"callout\" href=\"{H(heatmapFile)}\"><span class=\"callout-title\">Every single answer of every model</span>" +
@@ -255,6 +256,26 @@ public static class LeaderboardHtml
     private static void Col(StringBuilder sb, string name, string html) =>
         sb.Append($"<div><dt>{H(name)}</dt><dd>{html}</dd></div>\n");
 
+    private const string AbortedRuns = """
+<section class="aborted" aria-labelledby="aborted-runs">
+  <h2 id="aborted-runs">Aborted Benchmark Runs</h2>
+  <p>The following models were tested, but their benchmark runs were aborted due to persistent issues during inference.</p>
+  <div class="aborted-runs">
+    <article>
+      <h3>Olala-v1.0-mini-7A1B</h3>
+      <p class="model-file">Model file <code>Olala-v1.0-mini-7A1B-bf16.gguf</code></p>
+      <p>The model spent long stretches reasoning, repeatedly fell into repetition loops, and often reached the output token limit before producing a final answer. The server also reported output parsing errors. Multiple attempts to resolve these issues were unsuccessful. The test required a dedicated llama.cpp fork, so further evaluation was postponed pending official llama.cpp support.</p>
+    </article>
+    <article>
+      <h3>ZAYA1-8B</h3>
+      <p class="model-file">Model file <code>ZAYA1-8B-Q8_0.gguf</code></p>
+      <p>The model often kept reasoning and repeating itself after it had found the correct solution. It repeatedly deliberated over the required <code>Final Answer:</code> format, sometimes spending thousands of tokens on formatting alone. Frequent truncation and unreliable response termination persisted after several attempts to resolve the issues.</p>
+    </article>
+  </div>
+  <p>These observations describe the behavior encountered during testing. The inference implementation or chat template may have contributed to it.</p>
+</section>
+""";
+
     private const string Head = """
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -339,6 +360,12 @@ th.num { text-align: right; }
 .cols div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
 .cols dt { font-weight: 650; margin-bottom: 4px; }
 .cols dd { margin: 0; color: var(--text-2); font-size: 14px; }
+.aborted p { color: var(--text-2); font-size: 14px; }
+.aborted-runs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.aborted article { padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.aborted h3 { margin: 0; font-size: 16px; }
+.aborted .model-file { margin: 4px 0 12px; color: var(--text-3); overflow-wrap: anywhere; }
+.aborted article p:last-child { margin: 0; }
 .callout { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: center; margin: 32px 0 0;
   padding: 18px 22px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--green);
   border-radius: 10px; color: var(--text); text-decoration: none; }
