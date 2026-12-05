@@ -14,7 +14,10 @@ public static class TextReport
     public static string HeaderLine(RunHeader? h, RunDefinition def)
     {
         var prompt = string.IsNullOrWhiteSpace(def.SystemPromptFile) ? "(none)" : Path.GetFileNameWithoutExtension(def.SystemPromptFile);
-        var thinking = def.Thinking + (h?.ThinkingVerified switch { true => " (verified)", false => " (NOT verified)", _ => "" });
+        var thinking = def.ServerDefaults ? "server defaults" : def.Thinking;
+        if (def.ReasoningEffort is { } effort) thinking += $" (effort {effort})";
+        thinking += h?.ThinkingProbe?.Status == "skipped" ? " (probe skipped)"
+            : h?.ThinkingVerified switch { true => " (verified)", false => " (NOT verified)", _ => "" };
         var model = string.IsNullOrWhiteSpace(def.Model) ? h?.ModelAlias ?? "?" : def.Model;
         var variants = def.AllVariants ? "all" : string.Join(",", def.Variants);
         return $"Model: {model} | thinking: {thinking} | prompt: {prompt} | instruction: {def.AnswerInstruction} | variant: {variants}";
@@ -26,6 +29,13 @@ public static class TextReport
         sb.AppendLine(HeaderLine(h, def));
         if (h != null)
             sb.AppendLine($"Server: {h.ModelPath ?? "?"} | ctx {h.ContextSize?.ToString(Inv) ?? "?"} | started {h.StartedAt:yyyy-MM-dd HH:mm:ss} | catalog {h.CatalogFile}");
+        if (h?.ThinkingProbe is { Status: not null } probe)
+            sb.AppendLine($"Thinking probe {probe.Outcome}. {probe.Note}");
+        if (h?.TruncationRetry is { } retry)
+        {
+            sb.AppendLine($"Output cap: {retry.RetryMaxTokens} tokens. Retried {retry.RetriedItems} answers cut off at {retry.BaselineMaxTokens} tokens.");
+            sb.AppendLine($"Sources: {retry.BaselineRun}, {retry.RetryRun}. All attempts took {retry.TotalAttemptSeconds.ToString("0.0", Inv)} s of model time.");
+        }
         var state = s.Completed ? "completed" : s.Aborted ? $"ABORTED ({s.AbortReason})" : "incomplete";
         sb.AppendLine($"State: {state} | {s.Done}/{s.Planned} items | {s.DurationSeconds.ToString("0", Inv)} s | tokens in {s.PromptTokens} / out {s.CompletionTokens}");
         sb.AppendLine("Time: " + RunTiming.Line(s));

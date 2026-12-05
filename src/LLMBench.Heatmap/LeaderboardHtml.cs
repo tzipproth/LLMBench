@@ -29,11 +29,14 @@ public static class LeaderboardHtml
         sb.Append(Head);
         sb.Append($"<main>\n<header class=\"top\">\n<p class=\"eyebrow\">LLMBench</p>\n<h1>LLM general intelligence leaderboard for {vramGb} GB graphics cards</h1>\n");
         int ExpertCacheMiB(LeaderboardEntry entry) =>
-            info.GetValueOrDefault(entry.Model)?.ExpertCacheMiBByRun?.GetValueOrDefault(entry.RunName) ?? 0;
+            info.GetValueOrDefault(entry.Model)?.ExpertCacheMiBByRun?
+                .GetValueOrDefault(entry.Header.TruncationRetry?.BaselineRun ?? entry.RunName) ?? 0;
         bool anyRamOffload = rows.Any(e => e.ExpertsInRam);
         bool anyExpertCache = rows.Any(e => ExpertCacheMiB(e) > 0);
         bool anyRam = anyRamOffload || anyExpertCache;
         bool anyNativeThinking = rows.Any(e => e.UsesNativeThinking);
+        bool anyServerDefaults = rows.Any(e => e.Definition.ServerDefaults);
+        bool anyTruncationRetry = rows.Any(e => e.Header.TruncationRetry != null);
         sb.Append($"<p class=\"lede\">Which local LLM thinks best on a graphics card with {vramGb} GB? " +
                   (anyRam
                       ? $"Dense models fit entirely into {vramGb} GB of VRAM. Some MoE runs keep expert weights in system RAM. "
@@ -77,6 +80,20 @@ public static class LeaderboardHtml
             var thinkingBadge = e.UsesNativeThinking
                 ? " <span class=\"badge\" title=\"Uses native-thinking.txt with thinking enabled or left to the server\">Native thinking</span>"
                 : "";
+            var serverBadge = "";
+            if (e.Definition.ServerDefaults)
+            {
+                var props = e.Header.ServerProps as JsonObject;
+                var generation = props?["default_generation_settings"] as JsonObject;
+                var parameters = generation?["params"] as JsonObject;
+                var temperature = parameters?["temperature"] is JsonValue t && t.TryGetValue<double>(out var value)
+                    ? $" Server-reported temperature {value.ToString("0.0###", Inv)}."
+                    : "";
+                serverBadge = $" <span class=\"badge\" title=\"Sampling and thinking come from the server.{temperature}\">Server defaults</span>";
+            }
+            var tokenBadge = e.Header.TruncationRetry is { } retry
+                ? $" <span class=\"badge\" title=\"Up to {retry.RetryMaxTokens.ToString("N0", Inv)} output tokens\">{(retry.RetryMaxTokens / 1000.0).ToString("0.#", Inv)}K</span>"
+                : "";
             var ramBadge = "";
             int cacheMiB = ExpertCacheMiB(e);
             if (cacheMiB > 0)
@@ -84,7 +101,7 @@ public static class LeaderboardHtml
             else if (e.ExpertsInRam)
                 ramBadge = $" <span class=\"badge\" title=\"MoE model: {(e.RamSharePercent is { } rp ? rp + " % of the weights" : "part of the experts")} in system RAM ({H(system)}), the rest in VRAM\">MoE · {(e.RamSharePercent is { } rs ? rs + " % " : "")}RAM</span>";
             Td(sb, $"<span class=\"name\">{H(e.Model)}{(flagged ? "<sup class=\"flag\" title=\"" + H(e.UsabilityNote) + "\">†</sup>" : "")}" +
-                   $"{ramBadge}{thinkingBadge}</span>" +
+                   $"{ramBadge}{thinkingBadge}{serverBadge}{tokenBadge}</span>" +
                    $"<span class=\"sub\">{H(file)}</span>", e.Model, "model");
             Td(sb, HeatmapData.NetScoreText(e), b?.NetScore ?? -2, "num strong");
             if (b != null)
@@ -123,6 +140,11 @@ public static class LeaderboardHtml
         if (anyNativeThinking)
             Col(sb, "Native thinking", "The system prompt asks for an accurate final answer. The model's chat template handles the " +
                                        "thinking instructions and any effort setting. The badge identifies the run configuration.");
+        if (anyServerDefaults)
+            Col(sb, "Server defaults", "Sampling and thinking use the server configuration. The benchmark still sets the output token limit. " +
+                                       "The badge tooltip shows the server-reported temperature when available.");
+        if (anyTruncationRetry)
+            Col(sb, "Output cap", "14K indicates an output allowance of up to 14,000 tokens. The run files record per-request settings.");
         if (anyRamOffload)
             Col(sb, "MoE · RAM", $"A mixture-of-experts (MoE) model consists of many small expert networks, but uses only a few of them for each token " +
                                  $"(e.g. 3 of 35 billion parameters). Dense models have to fit completely into the {vramGb} GB of VRAM. A MoE model that is too large " +
@@ -155,7 +177,8 @@ public static class LeaderboardHtml
                   "llama-server (llama.cpp) or TabbyAPI / ExLlamaV3 for EXL3 quantizations. " +
                   (anyRam ? $"MoE models can keep expert weights in system RAM ({H(system)}). " : "") +
                   "Every question is sent on its own. ");
-        if (rows.All(e => e.Definition.Temperature == def.Temperature && e.Definition.Seed == def.Seed && e.Definition.MaxTokens == def.MaxTokens))
+        if (rows.All(e => !e.Definition.ServerDefaults && e.Definition.Temperature == def.Temperature &&
+                          e.Definition.Seed == def.Seed && e.Definition.MaxTokens == def.MaxTokens))
         {
             string limit = def.MaxTokens is { } max ? $"an output limit of {max.ToString("#,0", Inv)} tokens" : "unlimited output";
             sb.Append($"These runs share temperature {N(def.Temperature)}, seed {N(def.Seed)} and {limit}.");

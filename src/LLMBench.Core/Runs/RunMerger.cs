@@ -34,6 +34,10 @@ public static class RunMerger
         {
             if (Params(r.Header!) != Params(first)) throw new BenchException($"Run '{n}' has other parameters than '{sources[0].Name}'.");
             if (r.Header!.ModelPath != first.ModelPath) throw new BenchException($"Run '{n}' used another model file ({r.Header.ModelPath}) than '{sources[0].Name}' ({first.ModelPath}).");
+            if (first.Definition.ServerDefaults &&
+                (first.ServerProps is not JsonObject original || original["default_generation_settings"] is not JsonObject ||
+                 r.Header.ServerProps is not JsonObject current || RunCheckpoint.DifferentInferenceProperty(original, current) != null))
+                throw new BenchException($"Run '{n}': source runs must have matching reported server generation defaults.");
         }
 
         var def = first.Definition.Clone();
@@ -55,7 +59,8 @@ public static class RunMerger
         {
             if (!pool.Remove((p.Key, p.Repetition), out var src))
                 throw new BenchException($"{p.Key} (repetition {p.Repetition}) of {catalogFile} is in none of the source runs.");
-            var expected = RequestBuilder.ForLog(RequestBuilder.Build(def, p.SystemMessage, p.UserMessage, p.Seed));
+            var expected = RequestBuilder.ForLog(RequestBuilder.Build(def, p.SystemMessage, p.UserMessage, p.Seed,
+                                                                       effortInTemplate: first.ReasoningEffortInTemplate == true));
             if (p.Variant.Image != null || src.Request == null || !JsonNode.DeepEquals(src.Request, expected))
                 throw new BenchException($"{p.Key}: the stored request differs from the one {catalogFile} would send.");
             var v = p.Variant;

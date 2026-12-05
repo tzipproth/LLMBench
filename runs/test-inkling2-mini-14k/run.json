@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "name": "test-inkling2-mini-14k",
+  "description": "Inkling 2 Mini UD-Q4_K_XL (Unsloth) on llama.cpp",
+  "createdAt": "2026-12-05T13:53:17.2738403+00:00",
+  "restartOf": null,
+  "serverUrl": "http://127.0.0.1:8081",
+  "model": "inkling2-mini",
+  "expectedContextSize": null,
+  "serverNotes": "llama.cpp b12631, UD-Q4_K_XL, MoE, 6 expert layers in RAM",
+  "catalogFile": "catalogs/core-v5.json",
+  "variants": [
+    "free",
+    "mcq"
+  ],
+  "categories": [],
+  "tiers": [],
+  "questionIds": [
+    "CS-801",
+    "NEW-037",
+    "NEW-060",
+    "NEW-090",
+    "T4-004",
+    "T4-021",
+    "T4-024",
+    "T4-036",
+    "T5-013",
+    "T5-019",
+    "T5-028",
+    "T5-029",
+    "T6-001",
+    "T6-003",
+    "T6-004",
+    "T6-005",
+    "T6-007",
+    "T6-014",
+    "T6-015",
+    "T6-017",
+    "T6-019",
+    "T6-021",
+    "T6-034",
+    "T7-002",
+    "T8-003",
+    "T8-007",
+    "T8-025",
+    "T9-008",
+    "T9-022",
+    "T9-047",
+    "T9-048",
+    "T9-049",
+    "T9-050",
+    "T9-057",
+    "T9-076",
+    "T9-083",
+    "T9-106"
+  ],
+  "limit": 0,
+  "systemPromptFile": "prompts/neutral.txt",
+  "systemPromptPlacement": "system",
+  "answerInstruction": "none",
+  "repetitions": 1,
+  "shuffleOptions": true,
+  "shuffleSeed": 1,
+  "thinking": "default",
+  "thinkingOn": {
+    "chat_template_kwargs": {
+      "enable_thinking": true
+    }
+  },
+  "thinkingOff": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "temperature": 0,
+  "topP": 0.95,
+  "topK": null,
+  "minP": null,
+  "repeatPenalty": 1,
+  "presencePenalty": 0,
+  "seed": 42,
+  "maxTokens": 14000,
+  "timeoutSeconds": 600,
+  "extraRequest": {
+    "cache_prompt": false
+  },
+  "allVariants": false
+}

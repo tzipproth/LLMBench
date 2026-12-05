@@ -105,7 +105,7 @@ public static class RunPlanner
                     Question = q,
                     Variant = v,
                     Repetition = rep,
-                    Seed = def.Seed.HasValue ? def.Seed.Value + rep : null,
+                    Seed = !def.ServerDefaults && def.Seed.HasValue ? def.Seed.Value + rep : null,
                     DisplayedOptions = displayed,
                     SystemMessage = sys,
                     UserMessage = usr,

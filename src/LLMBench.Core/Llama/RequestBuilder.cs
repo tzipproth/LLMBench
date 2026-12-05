@@ -9,7 +9,8 @@ namespace LLMBench.Core.Llama;
 /// </summary>
 public static class RequestBuilder
 {
-    public static JsonObject Build(RunDefinition def, string? systemMessage, string userMessage, long? seed, string? imageDataUrl = null)
+    public static JsonObject Build(RunDefinition def, string? systemMessage, string userMessage, long? seed,
+                                   string? imageDataUrl = null, bool effortInTemplate = false)
     {
         var messages = new JsonArray();
         if (!string.IsNullOrEmpty(systemMessage))
@@ -32,6 +33,12 @@ public static class RequestBuilder
         var req = new JsonObject();
         if (!string.IsNullOrWhiteSpace(def.Model)) req["model"] = def.Model;
         req["messages"] = messages;
+        if (def.ServerDefaults)
+        {
+            if (def.MaxTokens is { } limit) req["max_tokens"] = limit;
+            req["stream"] = false;
+            return req;
+        }
         if (def.Temperature.HasValue) req["temperature"] = def.Temperature.Value;
         if (def.TopP.HasValue) req["top_p"] = def.TopP.Value;
         if (def.TopK.HasValue) req["top_k"] = def.TopK.Value;
@@ -50,6 +57,25 @@ public static class RequestBuilder
         };
         if (fragment != null) Merge(req, fragment);
         Merge(req, def.ExtraRequest);
+        if (def.ReasoningEffort is { } effort)
+        {
+            // Legacy fragments replace whole fields. With an explicit effort, retain the thinking switch
+            // and any independent template arguments supplied by --extra.
+            if (def.ExtraRequest["chat_template_kwargs"] is JsonObject extras &&
+                fragment?["chat_template_kwargs"] is JsonObject thinking)
+            {
+                var kwargs = (JsonObject)thinking.DeepClone();
+                Merge(kwargs, extras);
+                req["chat_template_kwargs"] = kwargs;
+            }
+            if (effortInTemplate)
+            {
+                var kwargs = req["chat_template_kwargs"] as JsonObject ?? new JsonObject();
+                kwargs["reasoning_effort"] = effort;
+                if (kwargs.Parent == null) req["chat_template_kwargs"] = kwargs;
+            }
+            else req["reasoning_effort"] = effort;
+        }
         return req;
     }
 

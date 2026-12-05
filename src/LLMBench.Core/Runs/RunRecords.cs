@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using LLMBench.Core.Prompting;
 using LLMBench.Core.Scoring;
 
@@ -27,14 +28,17 @@ public sealed class RunHeader
     public int QuestionSetCount { get; set; }
     public List<SkippedEntry> SkippedVariants { get; set; } = [];
     public string? ServerHealth { get; set; }
+    public string? ServerSoftware { get; set; }
     public string? ModelAlias { get; set; }
     public string? ModelPath { get; set; }
     public int? ContextSize { get; set; }
     public bool? VisionAvailable { get; set; }
-    /// <summary>Complete response of GET /props (build, template, default sampler settings, modalities ...).</summary>
+    /// <summary>Reported server metadata from GET /props, with credentials redacted.</summary>
     public JsonNode? ServerProps { get; set; }
+    /// <summary>Wire format selected for an explicit reasoning effort, saved for request reconstruction on resume.</summary>
+    public bool? ReasoningEffortInTemplate { get; set; }
     public WarmupInfo? Warmup { get; set; }
-    /// <summary>Result of the thinking probe; null when thinking = default (nothing to verify).</summary>
+    /// <summary>Verification of the requested thinking behavior; null when it was not observed.</summary>
     public bool? ThinkingVerified { get; set; }
     public LLMBench.Core.Llama.ThinkingProbeResult? ThinkingProbe { get; set; }
     public List<string> Warnings { get; set; } = [];
@@ -42,10 +46,19 @@ public sealed class RunHeader
     public List<string> Rescored { get; set; } = [];
     /// <summary>Set by "merge": the runs whose results this run combines (no requests of its own).</summary>
     public List<string> MergedFrom { get; set; } = [];
+    /// <summary>A derived result composed from a baseline and retries of its truncated answers.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TruncationRetryInfo? TruncationRetry { get; set; }
 }
+
+public sealed record TruncationRetryInfo(string BaselineRun, string RetryRun, int BaselineMaxTokens, int RetryMaxTokens,
+                                        int RetriedItems, double TotalAttemptSeconds);
 
 public sealed class WarmupInfo
 {
+    public JsonObject? Request { get; set; }
+    public string? ResponseModel { get; set; }
+    public string? SystemFingerprint { get; set; }
     public bool Ok { get; set; }
     public double ElapsedSeconds { get; set; }
     public string? Content { get; set; }
@@ -96,6 +109,9 @@ public sealed class ItemRecord
     public string? Error { get; set; }
     public DateTime StartedAt { get; set; }
     public JsonNode? Request { get; set; }
+    /// <summary>The original run that sent this request in a derived result.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceRun { get; set; }
 
     public string Key => $"{QuestionId}/{VariantId}";
     public int OptionCount => DisplayedOptions.Count;

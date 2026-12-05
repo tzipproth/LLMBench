@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "name": "test-qwen4-35b-a3b-10k",
+  "description": null,
+  "createdAt": "2026-12-05T09:58:13.0370257+00:00",
+  "restartOf": null,
+  "serverUrl": "http://127.0.0.1:8081",
+  "model": "qwen4-35b-a3b",
+  "expectedContextSize": null,
+  "serverNotes": "",
+  "catalogFile": "catalogs/core-v5.json",
+  "variants": [
+    "all"
+  ],
+  "categories": [],
+  "tiers": [],
+  "questionIds": [
+    "NEW-090",
+    "T4-044",
+    "T5-008",
+    "T5-013",
+    "T5-015",
+    "T5-022",
+    "T6-003",
+    "T6-017",
+    "T6-019",
+    "T6-036",
+    "T7-002",
+    "T7-004",
+    "T7-005",
+    "T7-007",
+    "T8-002",
+    "T8-003",
+    "T8-005",
+    "T8-008",
+    "T8-012",
+    "T8-013",
+    "T8-016",
+    "T8-021",
+    "T8-022",
+    "T8-025",
+    "T8-030",
+    "T9-047",
+    "T9-048",
+    "T9-050",
+    "T9-076",
+    "T9-083",
+    "T9-084",
+    "T9-106"
+  ],
+  "limit": 0,
+  "systemPromptFile": "prompts/native-thinking.txt",
+  "systemPromptPlacement": "system",
+  "answerInstruction": "none",
+  "repetitions": 1,
+  "shuffleOptions": true,
+  "shuffleSeed": 1,
+  "serverDefaults": true,
+  "thinking": "off",
+  "thinkingOn": {
+    "chat_template_kwargs": {
+      "enable_thinking": true
+    }
+  },
+  "thinkingOff": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "temperature": 0,
+  "topP": 0.95,
+  "topK": null,
+  "minP": null,
+  "repeatPenalty": 1,
+  "presencePenalty": 0,
+  "seed": 42,
+  "maxTokens": 14000,
+  "timeoutSeconds": 600,
+  "extraRequest": {
+    "cache_prompt": false
+  },
+  "allVariants": true
+}

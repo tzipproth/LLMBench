@@ -134,6 +134,9 @@ internal static partial class Commands
               --catalog FILE  --variants a,b|all  --categories a,b  --tiers 1,2  --ids ID,ID  --limit N
               --system-prompt FILE|none  --placement system|user  --instruction none|reasoned|direct
               --thinking on|off|default  --thinking-on JSON  --thinking-off JSON
+              --reasoning-effort LEVEL    request a native model-specific effort level
+              --no-thinking-probe        skip thinking verification
+              --server-defaults           leave inference to the server, keep the benchmark output limit, skip the probe
               --temperature X  --top-p X  --top-k N  --min-p X  --repeat-penalty X  --presence-penalty X
               --seed N  --max-tokens N    (use 'none' to not send a value; the server default applies)
               --repetitions N  --shuffle | --no-shuffle  --shuffle-seed N  --timeout SECONDS
@@ -275,6 +278,8 @@ internal static partial class Commands
         Console.WriteLine($"{plan.Items.Count} planned items, {plan.Skipped.Count} skipped variants.");
         foreach (var s in plan.Skipped) Console.WriteLine($"  skipped {s.QuestionId}/{s.VariantId}: {s.Reason}");
         var idx = a.GetInt("index");
+        bool effortInTemplate = idx != null && def.ReasoningEffort != null && ws.Runs.HasResults(def.Name) &&
+            RunResults.Load(ws.Runs.ResultsPath(def.Name)).Header?.ReasoningEffortInTemplate == true;
         foreach (var it in plan.Items.Where(i => idx == null || i.Index == idx))
         {
             Console.WriteLine($"---- #{it.Index} {it.Key} rep {it.Repetition} seed {it.Seed?.ToString() ?? "-"} expected: {it.Expected}");
@@ -282,7 +287,7 @@ internal static partial class Commands
             {
                 if (it.SystemMessage != null) Console.WriteLine("[system]\n" + it.SystemMessage + "\n");
                 Console.WriteLine("[user]\n" + it.UserMessage);
-                var req = RequestBuilder.Build(def, it.SystemMessage, it.UserMessage, it.Seed);
+                var req = RequestBuilder.Build(def, it.SystemMessage, it.UserMessage, it.Seed, effortInTemplate: effortInTemplate);
                 Console.WriteLine("\n[request]\n" + Json.Pretty(req));
             }
         }
@@ -670,13 +675,21 @@ internal static partial class Commands
     {
         var def = a.Positional.Count > 0 ? ws.Runs.Load(a.Positional[0]).Clone() : new RunDefinition();
         RunOptions.Apply(def, a);
+        var problems = def.CheckInference();
+        if (problems.Count > 0) throw new UsageException(string.Join("\n", problems));
         using var client = new LlamaClient(def.ServerUrl);
-        Console.WriteLine($"Server {def.ServerUrl}: sending the probe question with ON fragment {def.ThinkingOn.ToJsonString()} and OFF fragment {def.ThinkingOff.ToJsonString()} ...");
-        var r = await ThinkingProbe.RunAsync(client, def, CancellationToken.None);
-        Console.WriteLine($"ON : reasoning {r.OnReasoningChars} chars, {r.OnCompletionTokens?.ToString() ?? "?"} tokens{(r.OnThinkInContent ? ", <think> in content" : "")}{(r.OnError != null ? ", error " + r.OnError : "")}");
-        Console.WriteLine($"OFF: reasoning {r.OffReasoningChars} chars, {r.OffCompletionTokens?.ToString() ?? "?"} tokens{(r.OffThinkInContent ? ", <think> in content" : "")}{(r.OffError != null ? ", error " + r.OffError : "")}");
-        Console.WriteLine($"{(r.Verified ? "VERIFIED" : "NOT VERIFIED")}: {r.Note}");
-        return r.Verified ? 0 : 1;
+        System.Text.Json.Nodes.JsonObject? props = null;
+        if (def.ReasoningEffort != null && !def.ServerDefaults && !def.NoThinkingProbe)
+        {
+            try { props = await client.GetPropsAsync(CancellationToken.None); }
+            catch (Exception ex) when (ex is HttpRequestException or TimeoutException or System.Text.Json.JsonException)
+            {
+                Console.WriteLine($"GET /props failed. {ex.Message}");
+            }
+        }
+        var r = await ThinkingProbe.RunAsync(client, def, CancellationToken.None, props);
+        Console.WriteLine($"Thinking probe {r.Outcome}. {r.Note}");
+        return r.Verified || r.Status == "skipped" ? 0 : 1;
     }
 
     // ---- helpers -----------------------------------------------------------------------

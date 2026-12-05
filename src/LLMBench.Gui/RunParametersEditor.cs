@@ -383,9 +383,9 @@ internal sealed class RunParametersEditor : UserControl
         try
         {
             using var client = new LlamaClient(def.ServerUrl);
-            var r = await ThinkingProbe.RunAsync(client, def, CancellationToken.None);
-            _probeInfo.ForeColor = r.Verified ? Color.DarkGreen : Color.Red;
-            _probeInfo.Text = (r.Verified ? "VERIFIED: " : "NOT VERIFIED: ") + r.Note;
+            var r = await ThinkingProbe.RunAsync(client, def, CancellationToken.None, _props);
+            _probeInfo.ForeColor = r.Status == "skipped" ? Color.DimGray : r.Verified ? Color.DarkGreen : Color.Red;
+            _probeInfo.Text = $"Thinking probe {r.Outcome}. {r.Note}";
         }
         catch (Exception ex)
         {

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "name": "test-daisyrose-27b-14k",
+  "description": null,
+  "createdAt": "2026-12-05T13:31:51.2468602+00:00",
+  "restartOf": null,
+  "serverUrl": "http://127.0.0.1:8081",
+  "model": "daisyrose-27b",
+  "expectedContextSize": null,
+  "serverNotes": "",
+  "catalogFile": "catalogs/core-v5.json",
+  "variants": [
+    "free"
+  ],
+  "categories": [],
+  "tiers": [],
+  "questionIds": [
+    "NEW-117",
+    "T4-031",
+    "T5-013",
+    "T8-027",
+    "T9-076",
+    "T9-081"
+  ],
+  "limit": 0,
+  "systemPromptFile": "prompts/native-thinking.txt",
+  "systemPromptPlacement": "system",
+  "answerInstruction": "none",
+  "repetitions": 1,
+  "shuffleOptions": true,
+  "shuffleSeed": 1,
+  "thinking": "on",
+  "thinkingOn": {
+    "chat_template_kwargs": {
+      "enable_thinking": true
+    }
+  },
+  "thinkingOff": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "temperature": 0,
+  "topP": 0.95,
+  "topK": null,
+  "minP": null,
+  "repeatPenalty": 1,
+  "presencePenalty": 0,
+  "seed": 42,
+  "maxTokens": 14000,
+  "timeoutSeconds": 600,
+  "extraRequest": {
+    "cache_prompt": false
+  },
+  "allVariants": false
+}

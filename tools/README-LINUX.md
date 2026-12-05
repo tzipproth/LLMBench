@@ -26,6 +26,10 @@ Models without a thinking switch (`./llmbench server` shows "no enable_thinking"
 `--thinking default`, otherwise the thinking check marks the run as not usable.
 The run refuses to start if a different model is loaded than the name in the run (empty = taken from the server).
 
+Use `--server-defaults` to benchmark the inference settings configured on llama-server. LLMBench keeps the
+benchmark output limit and skips the thinking probe. For a benchmark-controlled run, `--reasoning-effort LEVEL`
+requests a native effort and `--no-thinking-probe` skips the probe. [Inference settings](../README.md#inference-settings)
+
 The run shows its progress in the console. Ctrl+C stops it cleanly and keeps the results written so far.
 After an interruption, preview the continuation with `./llmbench resume <name> --dry-run`. Once `llama-server` is
 running again with the original model and arguments, use `./llmbench resume <name>`. Trailing request errors are retried.

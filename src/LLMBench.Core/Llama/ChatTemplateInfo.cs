@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Text.Json.Nodes;
 
 namespace LLMBench.Core.Llama;
 
@@ -30,7 +31,26 @@ public sealed partial class ChatTemplateInfo
     public List<string> Markers { get; init; } = [];
 
     private static readonly string[] KnownMarkers = ["<think>", "<|think|>", "<|channel|>", "<thinking>", "<|start_thinking|>", "[THINK]"];
-    private static readonly string[] EffortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+    private static readonly string[] EffortOrder = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+    public static bool IsOffEffort(string effort) => effort is "off" or "none";
+
+    public static bool RejectsEffort(JsonObject? props, string effort) =>
+        (props?["chat_template_caps"] as JsonObject)?["reasoning_effort_rejected"] is JsonArray rejected &&
+        rejected.Any(value => value?.ToString() == effort);
+
+    public static bool UsesTemplateEffort(JsonObject? props) =>
+        Analyze((props?["chat_template"] as JsonValue)?.ToString()).ReasoningEffort ||
+        props?["chat_template_caps"] is JsonObject caps && caps["reasoning_effort_levels"] is JsonArray { Count: > 0 };
+
+    public static string? FindCounterEffort(JsonObject? props, bool off)
+    {
+        var caps = props?["chat_template_caps"] as JsonObject;
+        var levels = caps?["reasoning_effort_levels"] as JsonArray;
+        var template = Analyze((props?["chat_template"] as JsonValue)?.ToString());
+        var candidates = (levels?.Select(x => x?.ToString()) ?? []).Concat(template.EffortValues);
+        return candidates.FirstOrDefault(x => x != null && IsOffEffort(x) == off && !RejectsEffort(props, x));
+    }
 
     public static ChatTemplateInfo Analyze(string? template)
     {

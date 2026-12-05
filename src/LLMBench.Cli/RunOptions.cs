@@ -1,5 +1,6 @@
 using System.Globalization;
 using LLMBench.Core;
+using LLMBench.Core.Llama;
 using LLMBench.Core.Runs;
 
 namespace LLMBench.Cli;
@@ -7,8 +8,18 @@ namespace LLMBench.Cli;
 /// <summary>Applies command line options to a run definition.</summary>
 public static class RunOptions
 {
+    private static readonly string[] InferenceOverrides =
+        ["temperature", "top-p", "top-k", "min-p", "repeat-penalty", "presence-penalty", "seed",
+         "thinking", "thinking-on", "thinking-off", "reasoning-effort", "extra"];
+
     public static void Apply(RunDefinition d, Args a)
     {
+        if (d.ServerDefaults || a.Has("server-defaults"))
+        {
+            var conflicts = InferenceOverrides.Where(a.Has).Select(key => "--" + key).ToList();
+            if (conflicts.Count > 0)
+                throw new UsageException($"--server-defaults cannot be combined with {string.Join(", ", conflicts)}.");
+        }
         foreach (var (key, value) in a.Options)
         {
             switch (key.ToLowerInvariant())
@@ -30,6 +41,17 @@ public static class RunOptions
                     break;
                 case "placement": d.SystemPromptPlacement = Req(key, value).ToLowerInvariant(); break;
                 case "instruction": d.AnswerInstruction = Req(key, value).ToLowerInvariant(); break;
+                case "server-defaults":
+                    CheckFlag(key, value);
+                    d.ServerDefaults = true;
+                    d.ReasoningEffort = null;
+                    break;
+                case "no-thinking-probe": CheckFlag(key, value); d.NoThinkingProbe = true; break;
+                case "reasoning-effort":
+                    d.ReasoningEffort = Req(key, value).Trim();
+                    if (d.ReasoningEffort.StartsWith("--", StringComparison.Ordinal))
+                        throw new UsageException("--reasoning-effort needs a level.");
+                    break;
                 case "thinking": d.Thinking = Req(key, value).ToLowerInvariant(); break;
                 case "thinking-on": d.ThinkingOn = Json.ParseObject(value); break;
                 case "thinking-off": d.ThinkingOff = Json.ParseObject(value); break;
@@ -50,6 +72,14 @@ public static class RunOptions
                 default: throw new UsageException($"Unknown option --{key}");
             }
         }
+        // An explicitly selected native effort can drive thinking without the legacy injected OFF switch.
+        if (a.Has("reasoning-effort") && !a.Has("thinking"))
+            d.Thinking = ChatTemplateInfo.IsOffEffort(d.ReasoningEffort!) ? "off" : "default";
+    }
+
+    private static void CheckFlag(string key, string? value)
+    {
+        if (value != null) throw new UsageException($"--{key} does not take a value.");
     }
 
     private static bool IsNone(string? v) => v is null || v.Equals("none", StringComparison.OrdinalIgnoreCase) || v.Equals("default", StringComparison.OrdinalIgnoreCase) || v.Length == 0;

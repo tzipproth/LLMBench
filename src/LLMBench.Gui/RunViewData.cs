@@ -70,7 +70,7 @@ internal sealed class RunViewData
         if (res.Summary == null && res.Header != null)
             d.Log.AppendLine($"Run is incomplete: {res.Items.Count} of {res.Header.PlannedItems} items written, no summary line.");
         if (res.Header?.ThinkingProbe is { } p)
-            d.Log.AppendLine($"Thinking probe: {(p.Verified ? "verified" : "NOT verified")} - {p.Note}");
+            d.Log.AppendLine($"Thinking probe {p.Outcome}. {p.Note}");
         foreach (var e in res.ReadErrors) d.Log.AppendLine("read error: " + e);
         return d;
     }

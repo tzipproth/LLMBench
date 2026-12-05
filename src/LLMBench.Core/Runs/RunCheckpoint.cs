@@ -8,6 +8,14 @@ namespace LLMBench.Core.Runs;
 /// <summary>Validates an interrupted run and locates the byte boundary after its last retained record.</summary>
 internal sealed record RunCheckpoint(RunHeader Header, List<ItemRecord> Items, int End, bool EndsWithNewline, int TrailingErrors, bool PartialTail)
 {
+    private static readonly string[] InferenceProps =
+        ["default_generation_settings", "chat_template", "chat_template_caps", "chat_template_tool_use", "chat_template_kwargs",
+         "default_chat_template_kwargs", "generation_settings", "sampling", "enable_thinking", "reasoning", "reasoning_effort",
+         "reasoning_format", "reasoning_budget", "reasoning_budget_tokens", "model_config", "model_metadata"];
+
+    public static string? DifferentInferenceProperty(JsonObject original, JsonObject current) =>
+        InferenceProps.FirstOrDefault(key => !JsonNode.DeepEquals(original[key], current[key]));
+
     public static RunCheckpoint Load(Workspace ws, FileStream stream, RunDefinition def, RunPlan plan)
     {
         using var buffer = new MemoryStream();
@@ -39,12 +47,14 @@ internal sealed record RunCheckpoint(RunHeader Header, List<ItemRecord> Items, i
                 {
                     case "run" when header == null:
                         header = row.Deserialize<RunHeader>(Json.Compact)!;
+                        if (header.TruncationRetry != null)
+                            throw new BenchException("Cannot resume a result assembled from existing runs. Use its source runs.");
                         CheckPlan(ws, header, def, plan);
                         keepEnd = end;
                         break;
                     case "item" when header != null:
                         var item = row.Deserialize<ItemRecord>(Json.Compact)!;
-                        CheckItem(item, row, def, plan, items.Count, header.VisionAvailable == true);
+                        CheckItem(item, row, def, plan, items.Count, header.VisionAvailable == true, header.ReasoningEffortInTemplate == true);
                         items.Add(item);
                         if (item.Status != ItemStatus.Error) (keepEnd, keepCount) = (end, items.Count);
                         break;
@@ -93,7 +103,7 @@ internal sealed record RunCheckpoint(RunHeader Header, List<ItemRecord> Items, i
             throw new BenchException("Cannot resume: the system prompt has changed.");
     }
 
-    private static void CheckItem(ItemRecord item, JsonElement row, RunDefinition def, RunPlan plan, int index, bool vision)
+    private static void CheckItem(ItemRecord item, JsonElement row, RunDefinition def, RunPlan plan, int index, bool vision, bool effortInTemplate)
     {
         if (item.Index != index || index >= plan.Items.Count || !row.TryGetProperty("status", out _) || !Enum.IsDefined(item.Status))
             throw new BenchException($"Cannot resume: invalid result at index {index}.");
@@ -105,7 +115,8 @@ internal sealed record RunCheckpoint(RunHeader Header, List<ItemRecord> Items, i
 
         if (item.Status == ItemStatus.Skipped && item.Image != null && !vision) return;
         if (item.Request is not JsonObject request ||
-            (item.Image == null && !JsonNode.DeepEquals(request, RequestBuilder.Build(def, expected.SystemMessage, expected.UserMessage, expected.Seed))))
+            (item.Image == null && !JsonNode.DeepEquals(request, RequestBuilder.Build(def, expected.SystemMessage, expected.UserMessage,
+                                                                                      expected.Seed, effortInTemplate: effortInTemplate))))
             throw new BenchException($"Cannot resume: the saved request at index {index} does not match the question plan.");
     }
 
@@ -119,5 +130,12 @@ internal sealed record RunCheckpoint(RunHeader Header, List<ItemRecord> Items, i
         foreach (var key in new[] { "build_info", "model_ftype", "total_slots", "chat_template", "chat_template_caps", "default_generation_settings" })
             if (!JsonNode.DeepEquals(original[key], props[key]))
                 throw new BenchException($"Cannot resume: the server reports different settings for '{key}'.");
+        if (Header.ReasoningEffortInTemplate != current.ReasoningEffortInTemplate)
+            throw new BenchException("Cannot resume: the server uses a different reasoning-effort request format.");
+        if (Header.Definition.ServerDefaults && original["default_generation_settings"] is not JsonObject)
+            throw new BenchException("Cannot resume: /props did not report the original generation defaults.");
+        if ((Header.Definition.ServerDefaults || Header.Definition.ReasoningEffort != null) &&
+            DifferentInferenceProperty(original, props) is { } changed)
+            throw new BenchException($"Cannot resume: the server reports different settings for '{changed}'.");
     }
 }

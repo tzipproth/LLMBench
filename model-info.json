@@ -2,6 +2,12 @@
   "_comment": "Leaderboard metadata per model alias. expertCacheMiBByRun records the configured GPU expert cache for individual runs.",
   "qwen3.8-27b":      { "maker": "Alibaba Cloud (Qwen team)", "country": "China",  "gguf": "unsloth" },
   "qwen3.8-27b-exl3": { "maker": "Alibaba Cloud (Qwen team)", "country": "China",  "gguf": "yeasah" },
+  "qwen4-35b-a3b": {
+    "maker": "Alibaba Cloud (Qwen team)",
+    "country": "China",
+    "gguf": "unsloth",
+    "expertCacheMiBByRun": { "v5-qwen4-35b-a3b": 11000 }
+  },
   "daisyrose-27b":    { "maker": "RadixArk",                   "country": "USA",    "gguf": "bartowski" },
   "qwen3.6-35b-a3b":  { "maker": "Alibaba Cloud (Qwen team)", "country": "China",  "gguf": "unsloth" },
   "qwen3.5-9b":       { "maker": "Alibaba Cloud (Qwen team)", "country": "China",  "gguf": "unsloth" },

@@ -14,6 +14,8 @@ public static class ParameterDiff
     // irrelevant for ranking runs that ask the same questions
     private static readonly HashSet<string> RankingIgnored =
         ["serverUrl", "serverNotes", "timeoutSeconds", "catalogFile", "variants", "categories", "tiers", "questionIds", "limit", "expectedContextSize"];
+    private static readonly HashSet<string> InactiveServerDefaults =
+        ["temperature", "topP", "topK", "minP", "repeatPenalty", "presencePenalty", "seed", "thinking", "extraRequest"];
 
     public static SortedDictionary<string, string> Flatten(RunDefinition d, RunHeader? h, bool forRanking)
     {
@@ -22,20 +24,37 @@ public static class ParameterDiff
         foreach (var (key, value) in node)
         {
             if (AlwaysIgnored.Contains(key) || (forRanking && RankingIgnored.Contains(key))) continue;
+            if (d.ServerDefaults && InactiveServerDefaults.Contains(key)) continue;
             // the thinking fragments are covered by "thinking"; only a non-standard active fragment is listed
             if (key is "thinkingOn" or "thinkingOff") continue;
             result[key] = value?.ToJsonString(Json.Compact) ?? "null";
         }
         var standard = new RunDefinition();
         var active = d.Thinking switch { "on" => (d.ThinkingOn, standard.ThinkingOn), "off" => (d.ThinkingOff, standard.ThinkingOff), _ => default };
-        if (active.Item1 != null && active.Item1.ToJsonString() != active.Item2!.ToJsonString())
+        if (!d.ServerDefaults && active.Item1 != null && active.Item1.ToJsonString() != active.Item2!.ToJsonString())
             result["thinkingFragment"] = active.Item1.ToJsonString();
         if (h != null)
         {
             result["server.modelPath"] = h.ModelPath ?? "?";
             result["server.contextSize"] = h.ContextSize?.ToString() ?? "?";
             result["server.build"] = h.ServerProps?["build_info"]?.ToString() ?? "?";
-            if (!forRanking) result["server.modelAlias"] = h.ModelAlias ?? "?";
+            if (!forRanking)
+            {
+                result["server.modelAlias"] = h.ModelAlias ?? "?";
+                result["server.software"] = h.ServerSoftware ?? "?";
+                result["server.responseModel"] = h.Warmup?.ResponseModel ?? "?";
+                result["server.systemFingerprint"] = h.Warmup?.SystemFingerprint ?? "?";
+                result["server.props"] = h.ServerProps is JsonObject ? "reported" : "unavailable";
+                var props = h.ServerProps as JsonObject;
+                if ((props?["default_generation_settings"] as JsonObject)?["params"] is JsonObject generation)
+                    foreach (var (key, value) in generation)
+                        result[$"server.defaults.{key}"] = value?.ToJsonString() ?? "null";
+                foreach (var key in new[] { "reasoning_effort", "reasoning_budget", "reasoning", "chat_template_kwargs" })
+                    if (props?[key] is { } value) result[$"server.{key}"] = value.ToJsonString();
+                if (h.ReasoningEffortInTemplate is { } inTemplate)
+                    result["request.effortField"] = inTemplate ? "chat_template_kwargs.reasoning_effort" : "reasoning_effort";
+                result["thinkingProbe.status"] = h.ThinkingProbe?.Status ?? "?";
+            }
         }
         return result;
     }

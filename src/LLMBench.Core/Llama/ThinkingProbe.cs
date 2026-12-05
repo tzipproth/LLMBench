@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using LLMBench.Core.Runs;
 
 namespace LLMBench.Core.Llama;
@@ -6,6 +8,14 @@ public sealed class ThinkingProbeResult
 {
     /// <summary>True when the run's thinking setting is effective (off: no reasoning; on: reasoning).</summary>
     public bool Verified { get; set; }
+    public string? Status { get; set; }
+    public bool? RequestedModeVerified { get; set; }
+    public bool? SwitchVerified { get; set; }
+    public JsonObject? OnRequest { get; set; }
+    public JsonObject? OffRequest { get; set; }
+    public bool OnInferredFromTokenCount { get; set; }
+    [JsonIgnore]
+    public string Outcome => Status == "skipped" ? "skipped" : Verified ? "verified" : "NOT verified";
     public bool OnThinks { get; set; }
     public bool OffThinks { get; set; }
     public string Note { get; set; } = "";
@@ -21,68 +31,86 @@ public sealed class ThinkingProbeResult
 }
 
 /// <summary>
-/// Concept 8.3 step 4: sends the same short question once with the ON fragment and once with the OFF fragment
-/// and checks that thinking really changes (reasoning_content filled vs. empty, or clearly more tokens).
+/// Checks the requested thinking behavior and, when there are two comparable responses, the ON/OFF switch.
+/// The returned reasoning cannot identify which native effort level was applied.
 /// </summary>
 public static class ThinkingProbe
 {
     public const string Question =
         "How many times does the letter r occur in the word \"strawberry\"? End your reply with one line: Final Answer: <number>";
 
-    public static async Task<ThinkingProbeResult> RunAsync(LlamaClient client, RunDefinition def, CancellationToken ct)
+    public static async Task<ThinkingProbeResult> RunAsync(LlamaClient client, RunDefinition def, CancellationToken ct, JsonObject? props = null)
     {
+        if (def.ServerDefaults || def.NoThinkingProbe)
+            return new ThinkingProbeResult { Status = "skipped", Note = def.ServerDefaults ? "--server-defaults" : "--no-thinking-probe" };
+
         var timeout = TimeSpan.FromSeconds(Math.Max(def.TimeoutSeconds, 300));
-        var on = def.Clone();
-        on.Thinking = "on";
-        var off = def.Clone();
-        off.Thinking = "off";
-
+        string? effort = def.ReasoningEffort;
+        bool effortInTemplate = effort != null && ChatTemplateInfo.UsesTemplateEffort(props);
+        bool wantedOff = effort != null ? ChatTemplateInfo.IsOffEffort(effort) : def.Thinking == "off";
+        string? counterEffort = effortInTemplate ? ChatTemplateInfo.FindCounterEffort(props, off: !wantedOff) : null;
         var r = new ThinkingProbeResult();
-        var resOn = await client.ChatAsync(RequestBuilder.Build(on, null, Question, def.Seed), timeout, ct).ConfigureAwait(false);
-        var resOff = await client.ChatAsync(RequestBuilder.Build(off, null, Question, def.Seed), timeout, ct).ConfigureAwait(false);
-        r.ElapsedSeconds = resOn.ElapsedSeconds + resOff.ElapsedSeconds;
-        r.OnError = resOn.Error;
-        r.OffError = resOff.Error;
-        if (!resOn.Success || !resOff.Success)
+
+        JsonObject Build(string mode, string? probeEffort)
         {
-            r.Note = $"probe request failed: {resOn.Error ?? resOff.Error}";
-            return r;
+            var probe = def.Clone();
+            probe.Thinking = mode;
+            probe.ReasoningEffort = probeEffort;
+            return RequestBuilder.Build(probe, null, Question, def.Seed, effortInTemplate: effortInTemplate);
         }
 
-        r.OnReasoningChars = resOn.ReasoningContent?.Length ?? 0;
-        r.OffReasoningChars = resOff.ReasoningContent?.Length ?? 0;
-        r.OnCompletionTokens = resOn.CompletionTokens;
-        r.OffCompletionTokens = resOff.CompletionTokens;
-        r.OnThinkInContent = HasThink(resOn.Content);
-        r.OffThinkInContent = HasThink(resOff.Content);
+        if (effort == null)
+        {
+            r.OnRequest = Build("on", null);
+            r.OffRequest = Build("off", null);
+        }
+        else if (wantedOff)
+        {
+            r.OffRequest = Build(def.Thinking, effort);
+            if (counterEffort != null) r.OnRequest = Build("on", counterEffort);
+        }
+        else
+        {
+            r.OnRequest = Build(def.Thinking, effort);
+            if (counterEffort != null) r.OffRequest = Build("off", counterEffort);
+        }
 
-        bool onThinks = r.OnReasoningChars > 0 || r.OnThinkInContent;
-        bool offThinks = r.OffReasoningChars > 0 || r.OffThinkInContent;
+        var resOn = r.OnRequest != null ? await client.ChatAsync(r.OnRequest, timeout, ct).ConfigureAwait(false) : null;
+        var resOff = r.OffRequest != null ? await client.ChatAsync(r.OffRequest, timeout, ct).ConfigureAwait(false) : null;
+        r.ElapsedSeconds = (resOn?.ElapsedSeconds ?? 0) + (resOff?.ElapsedSeconds ?? 0);
+        r.OnError = resOn?.Error;
+        r.OffError = resOff?.Error;
+        r.OnReasoningChars = resOn?.ReasoningContent?.Length ?? 0;
+        r.OffReasoningChars = resOff?.ReasoningContent?.Length ?? 0;
+        r.OnCompletionTokens = resOn?.CompletionTokens;
+        r.OffCompletionTokens = resOff?.CompletionTokens;
+        r.OnThinkInContent = HasThink(resOn?.Content);
+        r.OffThinkInContent = HasThink(resOff?.Content);
+
+        bool onOk = resOn?.Success == true, offOk = resOff?.Success == true;
+        r.OnThinks = r.OnReasoningChars > 0 || r.OnThinkInContent;
+        r.OffThinks = r.OffReasoningChars > 0 || r.OffThinkInContent;
         int tOn = r.OnCompletionTokens ?? 0, tOff = r.OffCompletionTokens ?? 0;
-        // no separate reasoning, but clearly more tokens with ON: the model thinks inside the answer text
-        if (!onThinks && !offThinks && tOn > 2 * tOff + 50) onThinks = true;
-        r.OnThinks = onThinks;
-        r.OffThinks = offThinks;
-        var facts = $"ON: {(onThinks ? "reasoning" : "no reasoning")} ({r.OnReasoningChars} chars, {tOn} tokens), OFF: {(offThinks ? "reasoning" : "no reasoning")} ({r.OffReasoningChars} chars, {tOff} tokens)";
+        r.OnInferredFromTokenCount = onOk && offOk && !r.OnThinks && !r.OffThinks && tOn > 2 * tOff + 50;
+        // Retain the token-count heuristic for the legacy probe, where some servers return reasoning as plain text.
+        bool onThinks = r.OnThinks || (effort == null && r.OnInferredFromTokenCount);
+        r.Status = onOk && offOk ? "completed" : onOk || offOk ? "partial" : "failed";
+        if (onOk && offOk) r.SwitchVerified = onThinks && !r.OffThinks;
+        bool hasRequestedMode = effort != null || def.Thinking is "on" or "off";
+        if (hasRequestedMode && (wantedOff ? offOk : onOk))
+            r.RequestedModeVerified = wantedOff ? !r.OffThinks : onThinks;
+        r.Verified = (hasRequestedMode ? r.RequestedModeVerified : r.SwitchVerified) == true;
 
-        switch (def.Thinking)
+        string Describe(ChatResult? response, bool thinks, int chars) => response switch
         {
-            case "off":
-                // what matters for "off": no reasoning happens (also true for models without a thinking mode)
-                r.Verified = !offThinks;
-                r.Note = (offThinks ? "the OFF fragment does not switch thinking off. " : !onThinks ? "the model has no (switchable) thinking mode - thinking is off. " : "thinking is off. ") + facts;
-                break;
-            case "on":
-                r.Verified = onThinks;
-                r.Note = (onThinks ? "thinking is on. " : "the ON fragment does not switch thinking on (template/server ignores it?). ") + facts;
-                break;
-            default:
-                r.Verified = onThinks && !offThinks;
-                r.Note = (onThinks && !offThinks ? "the ON/OFF switch works. "
-                          : !onThinks && !offThinks ? "the model shows no thinking with either fragment. "
-                          : !onThinks ? "the ON fragment has no effect. " : "the OFF fragment has no effect. ") + facts;
-                break;
-        }
+            null => "skipped (no known compatible counterprobe)",
+            { Success: false } => $"request failed: {response.Error}",
+            _ => $"{(thinks ? "reasoning observed" : "no reasoning observed")} ({chars} chars, {response.CompletionTokens?.ToString() ?? "?"} tokens)",
+        };
+        r.Note = $"ON: {Describe(resOn, r.OnThinks, r.OnReasoningChars)}. OFF: {Describe(resOff, r.OffThinks, r.OffReasoningChars)}. " +
+                 $"Switch: {r.SwitchVerified switch { true => "verified", false => "not verified", _ => "unknown" }}.";
+        if (r.OnInferredFromTokenCount) r.Note += " ON used substantially more tokens.";
+        if (effort != null) r.Note += $" Native effort requested: '{effort}' (application of the level was not verified).";
         return r;
     }
 

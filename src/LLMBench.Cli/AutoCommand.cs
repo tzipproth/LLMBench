@@ -107,7 +107,7 @@ internal static partial class Commands
                 Console.WriteLine($"Server ready after {(DateTime.Now - started).TotalSeconds:0} s.");
 
                 // models without a thinking switch in their template: send nothing (otherwise the probe fails)
-                if (!opts.Has("thinking"))
+                if (!def.ServerDefaults && !opts.Has("thinking"))
                 {
                     using var client = new LlamaClient(def.ServerUrl);
                     var props = await client.GetPropsAsync(ct);

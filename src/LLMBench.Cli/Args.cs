@@ -5,7 +5,8 @@ namespace LLMBench.Cli;
 /// <summary>Tiny argument parser: positional arguments plus --key value / --flag options.</summary>
 public sealed class Args
 {
-    private static readonly HashSet<string> Flags = ["shuffle", "no-shuffle", "help", "all", "verbose", "no-question", "dry-run"];
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
+        { "shuffle", "no-shuffle", "help", "all", "verbose", "no-question", "dry-run", "server-defaults", "no-thinking-probe" };
 
     public List<string> Positional { get; } = [];
     public Dictionary<string, string?> Options { get; } = new(StringComparer.OrdinalIgnoreCase);

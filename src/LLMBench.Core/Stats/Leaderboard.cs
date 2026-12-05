@@ -15,10 +15,11 @@ public sealed class LeaderboardEntry
     public string Model => string.IsNullOrWhiteSpace(Definition.Model) ? Header.ModelAlias ?? "?" : Definition.Model;
     public string ModelFile => Path.GetFileName(Header.ModelPath ?? "") is { Length: > 0 } f ? f : "?";
     public string SystemPrompt => string.IsNullOrWhiteSpace(Definition.SystemPromptFile) ? "(none)" : Path.GetFileNameWithoutExtension(Definition.SystemPromptFile);
-    public string Thinking => Definition.Thinking + (Header.ThinkingVerified switch { true => " ✔", false => " ✘", _ => "" });
+    public string Thinking => Definition.ServerDefaults ? "server defaults"
+        : Definition.Thinking + (Header.ThinkingVerified switch { true => " ✔", false => " ✘", _ => "" });
 
     /// <summary>The run uses the native-thinking prompt with thinking enabled or left to the server.</summary>
-    public bool UsesNativeThinking => Definition.Thinking is "on" or "default" &&
+    public bool UsesNativeThinking => (Definition.ServerDefaults || Definition.Thinking is "on" or "default") &&
         SystemPrompt.Equals("native-thinking", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>invalid + truncated share of the scored items.</summary>
@@ -137,6 +138,10 @@ public static class Leaderboard
         var list = groups.Values.OrderByDescending(g => g.Entries.Max(e => e.Header.StartedAt)).ThenBy(g => g.Title).ToList();
         foreach (var g in list)
         {
+            var superseded = g.Entries.Where(e => e.State == RunState.Completed)
+                .Select(e => e.Header.TruncationRetry?.BaselineRun).OfType<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            g.Entries.RemoveAll(e => superseded.Contains(e.RunName));
             g.Calibration = Calibration.FindFor(ws, g.QuestionSetHash);
             if (g.Calibration != null)
                 foreach (var e in g.Entries) e.Ability = Rasch.Estimate(g.Calibration, e.Items);

@@ -14,6 +14,8 @@ public sealed class ChatResult
     public string? Content { get; set; }
     public string? ReasoningContent { get; set; }
     public string? FinishReason { get; set; }
+    public string? Model { get; set; }
+    public string? SystemFingerprint { get; set; }
     public JsonNode? Usage { get; set; }
     public JsonNode? Timings { get; set; }
     public string? RawResponse { get; set; }
@@ -28,6 +30,7 @@ public sealed class HealthResult
     public bool Ok { get; set; }
     public int? HttpStatus { get; set; }
     public string Message { get; set; } = "";
+    public string? ServerSoftware { get; set; }
 }
 
 /// <summary>
@@ -38,6 +41,7 @@ public sealed class HealthResult
 public sealed class LlamaClient : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly string? _apiKey;
     public string BaseUrl { get; }
 
     /// <summary>Environment variable with the API key for servers that need one (sent as "Authorization: Bearer").</summary>
@@ -50,7 +54,10 @@ public sealed class LlamaClient : IDisposable
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (Environment.GetEnvironmentVariable(ApiKeyVariable) is { Length: > 0 } key)
+        {
+            _apiKey = key;
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        }
     }
 
     public void Dispose() => _http.Dispose();
@@ -63,7 +70,13 @@ public sealed class LlamaClient : IDisposable
         {
             using var resp = await _http.GetAsync($"{BaseUrl}/health", cts.Token).ConfigureAwait(false);
             var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            return new HealthResult { Ok = resp.IsSuccessStatusCode, HttpStatus = (int)resp.StatusCode, Message = body.Trim() };
+            return new HealthResult
+            {
+                Ok = resp.IsSuccessStatusCode,
+                HttpStatus = (int)resp.StatusCode,
+                Message = SafeHealthBody(body.Trim()),
+                ServerSoftware = RemoveApiKey(resp.Headers.Server.ToString()) is { Length: > 0 } software ? software : null,
+            };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -79,10 +92,17 @@ public sealed class LlamaClient : IDisposable
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-        using var resp = await _http.GetAsync($"{BaseUrl}/props", cts.Token).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode) return null;
-        var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-        return JsonNode.Parse(body) as JsonObject;
+        try
+        {
+            using var resp = await _http.GetAsync($"{BaseUrl}/props", cts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            return SafeMetadata(JsonNode.Parse(body)) as JsonObject;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"GET /props timed out after {timeoutSeconds} s.");
+        }
     }
 
     public async Task<List<string>> GetModelsAsync(CancellationToken ct, int timeoutSeconds = 30)
@@ -109,7 +129,7 @@ public sealed class LlamaClient : IDisposable
         {
             using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
             using var resp = await _http.PostAsync($"{BaseUrl}/v1/chat/completions", content, cts.Token).ConfigureAwait(false);
-            var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            var body = RemoveApiKey(await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false));
             result.HttpStatus = (int)resp.StatusCode;
             result.RawResponse = body;
             if (!resp.IsSuccessStatusCode)
@@ -124,6 +144,8 @@ public sealed class LlamaClient : IDisposable
             result.Content = msg?["content"]?.GetValue<string>();
             result.ReasoningContent = msg?["reasoning_content"]?.GetValue<string>();
             result.FinishReason = choice?["finish_reason"]?.GetValue<string>();
+            result.Model = (node?["model"] as JsonValue)?.ToString();
+            result.SystemFingerprint = (node?["system_fingerprint"] as JsonValue)?.ToString();
             result.Usage = node?["usage"]?.DeepClone();
             result.Timings = node?["timings"]?.DeepClone();
             result.Success = choice != null;
@@ -150,4 +172,37 @@ public sealed class LlamaClient : IDisposable
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+
+    private string RemoveApiKey(string value) => _apiKey == null ? value : value.Replace(_apiKey, "[redacted]", StringComparison.Ordinal);
+
+    private string SafeHealthBody(string body)
+    {
+        try { return SafeMetadata(JsonNode.Parse(body))?.ToJsonString() ?? body; }
+        catch (System.Text.Json.JsonException) { return RemoveApiKey(body); }
+    }
+
+    private JsonNode? SafeMetadata(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                var safe = new JsonObject();
+                foreach (var (key, value) in obj)
+                {
+                    var normalized = string.Concat(key.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+                    safe[RemoveApiKey(key)] = normalized is "authorization" or "proxyauthorization" or "cookie" or "setcookie" or
+                        "credentials" or "secret" or "token" or "accesstoken" or "refreshtoken" or "authtoken" or "bearertoken" or
+                        "clientsecret" or "connectcode" or "serverconnectcode" ||
+                        normalized.EndsWith("apikey", StringComparison.Ordinal) || normalized.EndsWith("apikeys", StringComparison.Ordinal) ||
+                        normalized.EndsWith("password", StringComparison.Ordinal) ? "[redacted]" : SafeMetadata(value);
+                }
+                return safe;
+            case JsonArray array:
+                return new JsonArray(array.Select(SafeMetadata).ToArray());
+            case JsonValue value when value.TryGetValue<string>(out var s):
+                return JsonValue.Create(RemoveApiKey(s));
+            default:
+                return node?.DeepClone();
+        }
+    }
 }

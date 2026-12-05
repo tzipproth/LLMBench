@@ -19,6 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\LLMBench.Cli\LLMBench.Cli.csproj" />
     <ProjectReference Include="..\..\src\LLMBench.Core\LLMBench.Core.csproj" />
   </ItemGroup>
 

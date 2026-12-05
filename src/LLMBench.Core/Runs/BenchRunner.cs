@@ -104,6 +104,7 @@ public sealed class BenchRunner(Workspace ws)
         var health = await client.GetHealthAsync(ct).ConfigureAwait(false);
         if (!health.Ok) throw new BenchException($"Server not ready: {health.Message}");
         header.ServerHealth = health.Message;
+        header.ServerSoftware = health.ServerSoftware;
 
         JsonObject? props = null;
         try { props = await client.GetPropsAsync(ct).ConfigureAwait(false); }
@@ -113,10 +114,20 @@ public sealed class BenchRunner(Workspace ws)
             header.ServerProps = props;
             header.ModelAlias = props["model_alias"]?.ToString();
             header.ModelPath = props["model_path"]?.ToString();
-            header.ContextSize = props["default_generation_settings"]?["n_ctx"]?.GetValue<int>();
-            header.VisionAvailable = props["modalities"]?["vision"]?.GetValue<bool>();
+            if ((props["default_generation_settings"] as JsonObject)?["n_ctx"] is JsonValue context && context.TryGetValue<int>(out var size))
+                header.ContextSize = size;
+            if ((props["modalities"] as JsonObject)?["vision"] is JsonValue modality && modality.TryGetValue<bool>(out var vision))
+                header.VisionAvailable = vision;
         }
         else header.Warnings.Add("Server properties (/props) not available; server sampler defaults are unknown.");
+        if (def.ServerDefaults && props != null && props["default_generation_settings"] is not JsonObject)
+            header.Warnings.Add("GET /props did not report default generation settings.");
+        if (def.ReasoningEffort is { } effort)
+        {
+            if (ChatTemplateInfo.RejectsEffort(props, effort))
+                throw new BenchException($"The server reports that its chat template rejects reasoning effort '{effort}'.");
+            header.ReasoningEffortInTemplate = ChatTemplateInfo.UsesTemplateEffort(props);
+        }
         checkpoint?.CheckServer(header);
 
         Log($"Server: model {header.ModelAlias ?? "?"} ({header.ModelPath ?? "?"}), context {header.ContextSize?.ToString() ?? "?"}, vision {header.VisionAvailable?.ToString() ?? "?"}");
@@ -139,10 +150,15 @@ public sealed class BenchRunner(Workspace ws)
                                      "Start the right model on the server, or change the model name of the run (button 'Use server alias').");
 
         Log("Warm-up request ...");
-        var warmReq = RequestBuilder.Build(def, null, "What is 2 + 3? Reply with exactly one line and nothing else:\nFinal Answer: <number>", def.Seed);
+        bool effortInTemplate = header.ReasoningEffortInTemplate == true;
+        var warmReq = RequestBuilder.Build(def, null, "What is 2 + 3? Reply with exactly one line and nothing else:\nFinal Answer: <number>", def.Seed,
+                                           effortInTemplate: effortInTemplate);
         var warm = await client.ChatAsync(warmReq, TimeSpan.FromSeconds(Math.Max(def.TimeoutSeconds, 600)), ct).ConfigureAwait(false);
         header.Warmup = new WarmupInfo
         {
+            Request = RequestBuilder.ForLog(warmReq),
+            ResponseModel = warm.Model,
+            SystemFingerprint = warm.SystemFingerprint,
             Ok = warm.Success,
             ElapsedSeconds = warm.ElapsedSeconds,
             Content = warm.Content,
@@ -152,25 +168,34 @@ public sealed class BenchRunner(Workspace ws)
         };
         if (!warm.Success) throw new BenchException($"Warm-up request failed: {warm.Error}");
         Log($"Warm-up ok ({warm.ElapsedSeconds:0.0} s): {Shorten(warm.Content, 80)}");
-        if (!string.IsNullOrEmpty(warm.ReasoningContent) && def.Thinking == "off")
+        if (!string.IsNullOrEmpty(warm.ReasoningContent) && !def.ServerDefaults && def.Thinking == "off")
             header.Warnings.Add("Thinking is 'off' but the warm-up reply contains reasoning_content.");
 
-        if (def.Thinking is "on" or "off")
+        if (def.ServerDefaults || def.NoThinkingProbe || def.Thinking is "on" or "off" || def.ReasoningEffort != null)
         {
-            Log($"Thinking probe for thinking = {def.Thinking} (same question with ON and OFF fragment) ...");
-            var probe = await ThinkingProbe.RunAsync(client, def, ct).ConfigureAwait(false);
+            var probe = await ThinkingProbe.RunAsync(client, def, ct, props).ConfigureAwait(false);
             header.ThinkingProbe = probe;
-            header.ThinkingVerified = probe.Verified;
-            Log($"Thinking probe: {(probe.Verified ? "verified" : "NOT verified")} - {probe.Note}");
-            if (!probe.Verified)
-                header.Warnings.Add($"Thinking switch NOT verified: {probe.Note} An ON/OFF comparison is not meaningful.");
+            header.ThinkingVerified = probe.Status == "skipped" ? null : probe.Verified;
+            Log($"Thinking probe {probe.Outcome}. {probe.Note}");
+            if (header.ThinkingVerified == false)
+                header.Warnings.Add($"Requested thinking behavior not verified. {probe.Note}");
+        }
+        else
+        {
+            header.ThinkingProbe = new ThinkingProbeResult { Status = "skipped", Note = "thinking is left to the server" };
+            Log("Thinking probe skipped. Thinking is left to the server.");
         }
 
         if (plan.Items.Any(i => i.Variant.Image != null) && header.VisionAvailable != true)
             header.Warnings.Add("Image questions will be skipped: server reports no vision support.");
 
-        if (checkpoint?.Header.ThinkingVerified is { } verified && header.ThinkingVerified != verified)
-            throw new BenchException("Cannot resume: the thinking probe differs from the original run.");
+        if (checkpoint?.Header.ThinkingVerified is { } verified)
+        {
+            // Older probes marked the selected mode unverified whenever either request failed.
+            bool? current = checkpoint.Header.ThinkingProbe?.Status == null && header.ThinkingProbe?.Status is "partial" or "failed"
+                ? false : header.ThinkingVerified;
+            if (current != verified) throw new BenchException("Cannot resume: the thinking probe differs from the original run.");
+        }
 
         foreach (var w in header.Warnings) Warn(w);
 
@@ -200,7 +225,7 @@ public sealed class BenchRunner(Workspace ws)
                 ItemRecord rec;
                 try
                 {
-                    rec = await ExecuteItemAsync(client, def, item, header.VisionAvailable == true, ct).ConfigureAwait(false);
+                    rec = await ExecuteItemAsync(client, def, item, header.VisionAvailable == true, effortInTemplate, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -255,7 +280,8 @@ public sealed class BenchRunner(Workspace ws)
         return new ResultWriter(stream, leaveOpen: true);
     }
 
-    private async Task<ItemRecord> ExecuteItemAsync(LlamaClient client, RunDefinition def, PlannedItem item, bool vision, CancellationToken ct)
+    private async Task<ItemRecord> ExecuteItemAsync(LlamaClient client, RunDefinition def, PlannedItem item, bool vision,
+                                                    bool effortInTemplate, CancellationToken ct)
     {
         var v = item.Variant;
         var rec = new ItemRecord
@@ -296,7 +322,7 @@ public sealed class BenchRunner(Workspace ws)
             imageUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
         }
 
-        var req = RequestBuilder.Build(def, item.SystemMessage, item.UserMessage, item.Seed, imageUrl);
+        var req = RequestBuilder.Build(def, item.SystemMessage, item.UserMessage, item.Seed, imageUrl, effortInTemplate);
         rec.Request = RequestBuilder.ForLog(req);
 
         var res = await client.ChatAsync(req, TimeSpan.FromSeconds(def.TimeoutSeconds), ct).ConfigureAwait(false);
